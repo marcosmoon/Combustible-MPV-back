@@ -1,0 +1,10 @@
+@Combustible.Api_HostAddress = http://localhost:5150
+
+GET {{Combustible.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{Combustible.Api_HostAddress}}/health
+
+###
