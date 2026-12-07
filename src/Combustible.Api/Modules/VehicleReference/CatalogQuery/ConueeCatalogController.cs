@@ -1,6 +1,7 @@
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
+using Combustible.Api.Modules.VehicleReference.VehicleModels;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -93,6 +94,8 @@ public class ConueeCatalogController(AppDbContext db) : ControllerBase
             .OrderBy(x => x.Data.Brand).ThenBy(x => x.Data.Model).ThenBy(x => x.Data.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        var response = pageItems
             .Select(x => new CatalogItemResponse(
                 x.Data.Id,
                 x.Data.Brand,
@@ -105,8 +108,9 @@ public class ConueeCatalogController(AppDbContext db) : ControllerBase
                 x.Version.Id,
                 x.Version.FileName,
                 x.Version.ImportedAt,
-                x.Version.SourceUrl))
-            .ToListAsync(cancellationToken);
-        return new PagedResponse<CatalogItemResponse>(pageItems, page, pageSize, total);
+                x.Version.SourceUrl,
+                x.Data.IsApplicable ? FuelCompatibility.AllowedFuelTypeIds(x.Data.FuelTypeText) : []))
+            .ToList();
+        return new PagedResponse<CatalogItemResponse>(response, page, pageSize, total);
     }
 }

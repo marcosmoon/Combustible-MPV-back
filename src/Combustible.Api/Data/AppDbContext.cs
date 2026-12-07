@@ -3,6 +3,7 @@ using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.States;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
+using Combustible.Api.Modules.VehicleReference.VehicleModels;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,8 @@ namespace Combustible.Api.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<FuelType> FuelTypes => Set<FuelType>();
+
+    public DbSet<VehicleModel> VehicleModels => Set<VehicleModel>();
 
     public DbSet<State> States => Set<State>();
 

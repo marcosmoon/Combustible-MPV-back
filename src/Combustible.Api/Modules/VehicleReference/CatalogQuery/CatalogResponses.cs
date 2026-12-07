@@ -24,4 +24,5 @@ public record CatalogItemResponse(
     Guid VersionId,
     string VersionFileName,
     DateTimeOffset VersionImportedAt,
-    string VersionSourceUrl);
+    string VersionSourceUrl,
+    IReadOnlyList<Guid> AllowedFuelTypeIds);

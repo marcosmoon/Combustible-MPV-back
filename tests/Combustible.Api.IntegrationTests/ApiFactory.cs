@@ -31,6 +31,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
         await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
         await db.Set<VehicleCatalogVersion>().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError>().ExecuteDeleteAsync();
