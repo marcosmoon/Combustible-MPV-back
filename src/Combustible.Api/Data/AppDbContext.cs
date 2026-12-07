@@ -1,4 +1,7 @@
+using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
+using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.States;
+using Combustible.Api.Modules.VehicleReference.CatalogImport;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +13,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<FuelType> FuelTypes => Set<FuelType>();
 
     public DbSet<State> States => Set<State>();
+
+    public DbSet<ExternalDataSource> ExternalDataSources => Set<ExternalDataSource>();
+
+    public DbSet<DataSyncRun> DataSyncRuns => Set<DataSyncRun>();
+
+    public DbSet<DataSyncError> DataSyncErrors => Set<DataSyncError>();
+
+    public DbSet<DataSyncUpload> DataSyncUploads => Set<DataSyncUpload>();
+
+    public DbSet<VehicleCatalogVersion> VehicleCatalogVersions => Set<VehicleCatalogVersion>();
+
+    public DbSet<VehicleReferenceData> VehicleReferenceData => Set<VehicleReferenceData>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -1,0 +1,103 @@
+using Combustible.Api.Common.Paging;
+using Combustible.Api.Data;
+using Combustible.Api.Modules.SourceMonitoring.Sync;
+
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Combustible.Api.Modules.SourceMonitoring.ExternalSources;
+
+[ApiController]
+[Route("api/external-sources")]
+public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequests) : ControllerBase
+{
+    private const int MaxPageSize = 200;
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ExternalSourceResponse>>> List(CancellationToken cancellationToken)
+    {
+        var rows = await db.Set<ExternalDataSource>()
+            .AsNoTracking()
+            .OrderBy(s => s.Code)
+            .Select(s => new
+            {
+                s.Code,
+                s.Name,
+                LastRun = db.Set<DataSyncRun>()
+                    .Where(r => r.ExternalDataSourceId == s.Id)
+                    .OrderByDescending(r => r.RequestedAt)
+                    .FirstOrDefault(),
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => new ExternalSourceResponse(r.Code, r.Name, r.LastRun is null ? null : RunResponse.From(r.LastRun, r.Code)))
+            .ToList();
+    }
+
+    [HttpPost("{code}/sync")]
+    public async Task<ActionResult<RunResponse>> RequestSync(string code, CancellationToken cancellationToken) =>
+        ToActionResult(code, await syncRequests.RequestDownloadAsync(code, cancellationToken));
+
+    [HttpPost("{code}/uploads")]
+    [RequestSizeLimit(SyncRequests.MaxUploadBytes)]
+    public async Task<ActionResult<RunResponse>> UploadFile(string code, IFormFile? file, CancellationToken cancellationToken)
+    {
+        await using var content = file?.OpenReadStream();
+        var upload = file is null ? null : new UploadedFile(file.FileName, file.Length, content!);
+        return ToActionResult(code, await syncRequests.RequestUploadAsync(code, upload, cancellationToken));
+    }
+
+    [HttpGet("{code}/runs/{id:guid}")]
+    public async Task<ActionResult<RunResponse>> GetRun(string code, Guid id, CancellationToken cancellationToken)
+    {
+        var run = await FindRunAsync(code, id, cancellationToken);
+        return run is null ? RunNotFound(id) : RunResponse.From(run, code);
+    }
+
+    [HttpGet("{code}/runs/{id:guid}/errors")]
+    public async Task<ActionResult<PagedResponse<SyncErrorResponse>>> ListErrors(
+        string code,
+        Guid id,
+        int page = 1,
+        int pageSize = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (await FindRunAsync(code, id, cancellationToken) is null)
+        {
+            return RunNotFound(id);
+        }
+
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        var query = db.Set<DataSyncError>().AsNoTracking().Where(e => e.DataSyncRunId == id);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderBy(e => e.FileName).ThenBy(e => e.RowNumber)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(e => new SyncErrorResponse(e.Id, e.FileName, e.RowNumber, e.Reason, e.RawLine))
+            .ToListAsync(cancellationToken);
+        return new PagedResponse<SyncErrorResponse>(items, page, pageSize, total);
+    }
+
+    private ActionResult<RunResponse> ToActionResult(string code, SyncRequestResult result) =>
+        result switch
+        {
+            { Run: { } run } => Accepted($"/api/external-sources/{code}/runs/{run.Id}", run),
+            { Error: { } error } => Problem(statusCode: error.StatusCode, title: error.Title, detail: error.Detail),
+            _ => throw new InvalidOperationException("Empty sync request result."),
+        };
+
+    private async Task<DataSyncRun?> FindRunAsync(string code, Guid id, CancellationToken cancellationToken)
+    {
+        var source = await db.Set<ExternalDataSource>().AsNoTracking().FirstOrDefaultAsync(s => s.Code == code, cancellationToken);
+        return source is null
+            ? null
+            : await db.Set<DataSyncRun>().AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == id && r.ExternalDataSourceId == source.Id, cancellationToken);
+    }
+
+    private ObjectResult RunNotFound(Guid id) =>
+        Problem(statusCode: StatusCodes.Status404NotFound, title: "Sincronización no encontrada", detail: $"No existe la sincronización '{id}'.");
+}
