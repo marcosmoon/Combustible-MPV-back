@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207153850_InitialFuelTypes";
+    public override string LastMigrationId => "20261207160302_AddStates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,224 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Combustible.Api.Modules.StationsAndPrices.States.State", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CveEnt")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .HasColumnType("nchar(2)")
+                    .IsFixedLength();
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("nvarchar(60)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CveEnt")
+                    .IsUnique();
+
+                b.ToTable("States");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000001"),
+                        CveEnt = "01",
+                        Name = "Aguascalientes"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000002"),
+                        CveEnt = "02",
+                        Name = "Baja California"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000003"),
+                        CveEnt = "03",
+                        Name = "Baja California Sur"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000004"),
+                        CveEnt = "04",
+                        Name = "Campeche"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000005"),
+                        CveEnt = "05",
+                        Name = "Coahuila de Zaragoza"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000006"),
+                        CveEnt = "06",
+                        Name = "Colima"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000007"),
+                        CveEnt = "07",
+                        Name = "Chiapas"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000008"),
+                        CveEnt = "08",
+                        Name = "Chihuahua"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000009"),
+                        CveEnt = "09",
+                        Name = "Ciudad de México"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000010"),
+                        CveEnt = "10",
+                        Name = "Durango"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000011"),
+                        CveEnt = "11",
+                        Name = "Guanajuato"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000012"),
+                        CveEnt = "12",
+                        Name = "Guerrero"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000013"),
+                        CveEnt = "13",
+                        Name = "Hidalgo"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000014"),
+                        CveEnt = "14",
+                        Name = "Jalisco"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000015"),
+                        CveEnt = "15",
+                        Name = "México"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000016"),
+                        CveEnt = "16",
+                        Name = "Michoacán de Ocampo"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000017"),
+                        CveEnt = "17",
+                        Name = "Morelos"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000018"),
+                        CveEnt = "18",
+                        Name = "Nayarit"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000019"),
+                        CveEnt = "19",
+                        Name = "Nuevo León"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000020"),
+                        CveEnt = "20",
+                        Name = "Oaxaca"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000021"),
+                        CveEnt = "21",
+                        Name = "Puebla"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000022"),
+                        CveEnt = "22",
+                        Name = "Querétaro"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000023"),
+                        CveEnt = "23",
+                        Name = "Quintana Roo"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000024"),
+                        CveEnt = "24",
+                        Name = "San Luis Potosí"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000025"),
+                        CveEnt = "25",
+                        Name = "Sinaloa"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000026"),
+                        CveEnt = "26",
+                        Name = "Sonora"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000027"),
+                        CveEnt = "27",
+                        Name = "Tabasco"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000028"),
+                        CveEnt = "28",
+                        Name = "Tamaulipas"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000029"),
+                        CveEnt = "29",
+                        Name = "Tlaxcala"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000030"),
+                        CveEnt = "30",
+                        Name = "Veracruz de Ignacio de la Llave"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000031"),
+                        CveEnt = "31",
+                        Name = "Yucatán"
+                    },
+                    new
+                    {
+                        Id = new Guid("5a7e0000-0000-0000-0000-000000000032"),
+                        CveEnt = "32",
+                        Name = "Zacatecas"
+                    });
+            });
 
         modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.FuelTypes.FuelType", b =>
             {
