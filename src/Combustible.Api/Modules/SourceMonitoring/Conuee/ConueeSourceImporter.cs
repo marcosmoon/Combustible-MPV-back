@@ -15,7 +15,7 @@ public class ConueeSourceImporter(
     IOptions<ExternalSourcesOptions> options) : ISourceImporter
 {
     public const string LockResource = "sync:conuee";
-    public const string LockBusyMessage = "Ya hay una sincronización en curso";
+    public const string LockBusyMessage = SourceLock.BusyMessage;
     public const string UploadSourceUrl = "upload";
     public const string DownloadDisabledMessage = "La descarga automática está deshabilitada; importa el archivo.";
 
@@ -30,7 +30,7 @@ public class ConueeSourceImporter(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (!await TryAcquireLockAsync(cancellationToken))
+        if (!await SourceLock.TryAcquireAsync(db, LockResource, cancellationToken))
         {
             return SyncResult.Failed(LockBusyMessage);
         }
@@ -81,17 +81,5 @@ public class ConueeSourceImporter(
         return options.Value.Conuee.DownloadEnabled
             ? await fileSource.GetFilesAsync(cancellationToken)
             : null;
-    }
-
-    private async Task<bool> TryAcquireLockAsync(CancellationToken cancellationToken)
-    {
-        var results = await db.Database
-            .SqlQuery<int>($"""
-                DECLARE @result int;
-                EXEC @result = sp_getapplock @Resource = {LockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
-                SELECT @result AS Value
-                """)
-            .ToListAsync(cancellationToken);
-        return results.Single() >= 0;
     }
 }

@@ -18,6 +18,15 @@ public class ExternalDataSourceConfiguration : IEntityTypeConfiguration<External
             Id = ExternalDataSource.ConueeId,
             Code = SourceCodes.Conuee,
             Name = "CONUEE – Catálogo de rendimientos",
+        },
+        new ExternalDataSource
+        {
+            Id = ExternalDataSource.CneId,
+            Code = SourceCodes.Cne,
+            Name = "CNE – Estaciones y precios",
+            DailyAt = new TimeOnly(19, 0),
+            RetryCount = 3,
+            RetryIntervalMinutes = 30,
         });
     }
 }

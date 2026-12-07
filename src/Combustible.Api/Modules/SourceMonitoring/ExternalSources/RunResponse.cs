@@ -13,7 +13,8 @@ public record RunResponse(
     int ImportedCount,
     int NotApplicableCount,
     int DiscardedCount,
-    string? ErrorMessage)
+    string? ErrorMessage,
+    string? Summary)
 {
     public static RunResponse From(DataSyncRun run, string sourceCode) => new(
         run.Id,
@@ -26,9 +27,10 @@ public record RunResponse(
         run.ImportedCount,
         run.NotApplicableCount,
         run.DiscardedCount,
-        run.ErrorMessage);
+        run.ErrorMessage,
+        run.Summary);
 }
 
-public record ExternalSourceResponse(string Code, string Name, RunResponse? LastRun);
+public record ExternalSourceResponse(string Code, string Name, bool CanDownload, bool CanUpload, RunResponse? LastRun);
 
 public record SyncErrorResponse(Guid Id, string FileName, int RowNumber, string Reason, string? RawLine);

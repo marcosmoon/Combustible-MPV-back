@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207191231_AddVehicleModels";
+    public override string LastMigrationId => "20261207213556_AddFuelPriceConstraints";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -37,10 +37,19 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(30)
                     .HasColumnType("nvarchar(30)");
 
+                b.Property<TimeOnly?>("DailyAt")
+                    .HasColumnType("time");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
+
+                b.Property<int>("RetryCount")
+                    .HasColumnType("int");
+
+                b.Property<int>("RetryIntervalMinutes")
+                    .HasColumnType("int");
 
                 b.HasKey("Id");
 
@@ -54,7 +63,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     {
                         Id = new Guid("c0a0e000-0000-0000-0000-000000000001"),
                         Code = "conuee",
-                        Name = "CONUEE – Catálogo de rendimientos"
+                        Name = "CONUEE – Catálogo de rendimientos",
+                        RetryCount = 0,
+                        RetryIntervalMinutes = 0
+                    },
+                    new
+                    {
+                        Id = new Guid("c0a0e000-0000-0000-0000-000000000002"),
+                        Code = "cne",
+                        DailyAt = new TimeOnly(19, 0, 0),
+                        Name = "CNE – Estaciones y precios",
+                        RetryCount = 3,
+                        RetryIntervalMinutes = 30
                     });
             });
 
@@ -95,6 +115,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<int?>("AttemptNumber")
+                    .HasColumnType("int");
+
                 b.Property<int>("DiscardedCount")
                     .HasColumnType("int");
 
@@ -117,6 +140,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("RequestedAt")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<DateOnly?>("ScheduledFor")
+                    .HasColumnType("date");
+
                 b.Property<DateTimeOffset?>("StartedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -125,8 +151,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("nvarchar(20)");
 
+                b.Property<string>("Summary")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
                 b.Property<int>("TotalRows")
                     .HasColumnType("int");
+
+                b.Property<string>("Trigger")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
 
                 b.HasKey("Id");
 
@@ -136,6 +171,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("[Status] IN ('Requested', 'Running')");
 
                 b.HasIndex("ExternalDataSourceId", "RequestedAt");
+
+                b.HasIndex("ExternalDataSourceId", "ScheduledFor", "AttemptNumber")
+                    .IsUnique()
+                    .HasFilter("[Trigger] = 'Scheduled'");
 
                 b.ToTable("DataSyncHistory");
             });
@@ -382,6 +421,110 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Combustible.Api.Modules.StationsAndPrices.Stations.FuelPrice", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("DataSyncRunId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("EffectiveAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("FuelStationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("FuelTypeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Price")
+                    .HasPrecision(9, 3)
+                    .HasColumnType("decimal(9,3)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DataSyncRunId");
+
+                b.HasIndex("FuelTypeId");
+
+                b.HasIndex("FuelStationId", "FuelTypeId", "EffectiveAt")
+                    .IsUnique()
+                    .IsDescending(false, false, true);
+
+                b.ToTable("FuelPriceHistory", t =>
+                    {
+                        t.HasCheckConstraint("CK_FuelPriceHistory_Price", "[Price] > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.StationsAndPrices.Stations.FuelStation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CreId")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid?>("LastDataSyncRunId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Latitude")
+                    .HasPrecision(9, 6)
+                    .HasColumnType("decimal(9,6)");
+
+                b.Property<decimal>("Longitude")
+                    .HasPrecision(9, 6)
+                    .HasColumnType("decimal(9,6)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
+                b.Property<string>("Origin")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("PlaceId")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<Guid?>("StateId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("LastDataSyncRunId");
+
+                b.HasIndex("Name");
+
+                b.HasIndex("PlaceId")
+                    .IsUnique()
+                    .HasFilter("[PlaceId] IS NOT NULL");
+
+                b.HasIndex("StateId");
+
+                b.ToTable("FuelStations");
+            });
+
         modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleCatalogVersion", b =>
             {
                 b.Property<Guid>("Id")
@@ -623,6 +766,39 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("DataSyncRunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.StationsAndPrices.Stations.FuelPrice", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", null)
+                    .WithMany()
+                    .HasForeignKey("DataSyncRunId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Combustible.Api.Modules.StationsAndPrices.Stations.FuelStation", null)
+                    .WithMany()
+                    .HasForeignKey("FuelStationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.VehicleReference.FuelTypes.FuelType", null)
+                    .WithMany()
+                    .HasForeignKey("FuelTypeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.StationsAndPrices.Stations.FuelStation", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", null)
+                    .WithMany()
+                    .HasForeignKey("LastDataSyncRunId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Combustible.Api.Modules.StationsAndPrices.States.State", null)
+                    .WithMany()
+                    .HasForeignKey("StateId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleCatalogVersion", b =>

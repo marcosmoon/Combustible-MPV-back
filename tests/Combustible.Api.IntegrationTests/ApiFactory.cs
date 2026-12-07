@@ -1,5 +1,8 @@
 using Combustible.Api.Data;
+using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
+using Combustible.Api.Modules.StationsAndPrices.PriceImport;
+using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 
 using Microsoft.AspNetCore.Hosting;
@@ -19,6 +22,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public FakeConueeFileSource Files { get; } = new();
 
+    public FakeCneFileSource CneSource { get; } = new();
+
     async Task IAsyncLifetime.InitializeAsync()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(ConnectionString).Options;
@@ -33,16 +38,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
         await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
+        await db.Set<FuelPrice>().ExecuteDeleteAsync();
+        await db.Set<FuelStation>().ExecuteDeleteAsync();
         await db.Set<VehicleCatalogVersion>().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError>().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun>().ExecuteDeleteAsync();
         Files.Files.Clear();
+        CneSource.Files = null;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);
         builder.UseSetting("ExternalSources:Conuee:DownloadEnabled", "true");
+        builder.UseSetting("ExternalSources:Cne:DownloadEnabled", "true");
         builder.UseSetting("ExternalSources:PollingInterval", "00:00:00.200");
         builder.ConfigureTestServices(services =>
         {
@@ -50,6 +59,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.RemoveAll<IHostedService>();
             services.RemoveAll<IConueeFileSource>();
             services.AddSingleton<IConueeFileSource>(Files);
+            services.RemoveAll<ICneFileSource>();
+            services.AddSingleton<ICneFileSource>(CneSource);
         });
     }
 
@@ -67,4 +78,12 @@ public sealed class FakeConueeFileSource : IConueeFileSource
         fileName,
         $"https://example.test/{fileName}",
         File.ReadAllBytes(Path.Combine("Fixtures", "Conuee", fileName)));
+}
+
+public sealed class FakeCneFileSource : ICneFileSource
+{
+    public CneFiles? Files { get; set; }
+
+    public Task<CneFiles> GetFilesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(Files ?? throw new InvalidOperationException("No CNE files were set up."));
 }

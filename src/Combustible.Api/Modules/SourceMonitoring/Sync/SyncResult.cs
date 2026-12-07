@@ -6,7 +6,8 @@ public record SyncResult(
     int ImportedCount,
     int NotApplicableCount,
     int DiscardedCount,
-    string? ErrorMessage)
+    string? ErrorMessage,
+    string? Summary = null)
 {
     public static SyncResult Failed(string message) => new(DataSyncStatus.Failed, 0, 0, 0, 0, message);
 

@@ -23,4 +23,14 @@ public class DataSyncRun
     public int DiscardedCount { get; set; }
 
     public string? ErrorMessage { get; set; }
+
+    /// <summary>Source-specific outcome shown to the user.</summary>
+    public string? Summary { get; set; }
+
+    public SyncTrigger Trigger { get; init; }
+
+    /// <summary>Mexico City date a scheduled run belongs to.</summary>
+    public DateOnly? ScheduledFor { get; init; }
+
+    public int? AttemptNumber { get; init; }
 }

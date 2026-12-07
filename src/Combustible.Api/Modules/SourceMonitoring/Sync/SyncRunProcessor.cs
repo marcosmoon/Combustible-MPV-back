@@ -83,6 +83,7 @@ public class SyncRunProcessor(
         run.NotApplicableCount = result.NotApplicableCount;
         run.DiscardedCount = result.DiscardedCount;
         run.ErrorMessage = Truncate(result.ErrorMessage);
+        run.Summary = result.Summary;
         run.FinishedAt = timeProvider.GetUtcNow();
         await db.SaveChangesAsync(CancellationToken.None);
     }

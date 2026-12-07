@@ -1,4 +1,5 @@
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
+using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,8 @@ public class DataSyncRunConfiguration : IEntityTypeConfiguration<DataSyncRun>
         builder.Property(r => r.Id).ValueGeneratedNever();
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(r => r.ErrorMessage).HasMaxLength(1000);
+        builder.Property(r => r.Summary).HasMaxLength(300);
+        builder.Property(r => r.Trigger).HasConversion<string>().HasMaxLength(10);
 
         builder.HasOne<ExternalDataSource>()
             .WithMany()
@@ -26,6 +29,20 @@ public class DataSyncRunConfiguration : IEntityTypeConfiguration<DataSyncRun>
             .WithOne()
             .HasForeignKey(v => v.DataSyncRunId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasMany<FuelStation>()
+            .WithOne()
+            .HasForeignKey(s => s.LastDataSyncRunId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasMany<FuelPrice>()
+            .WithOne()
+            .HasForeignKey(p => p.DataSyncRunId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(r => new { r.ExternalDataSourceId, r.ScheduledFor, r.AttemptNumber })
+            .IsUnique()
+            .HasFilter("[Trigger] = 'Scheduled'");
 
         builder.HasIndex(r => r.ExternalDataSourceId)
             .IsUnique()

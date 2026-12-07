@@ -4,12 +4,14 @@ using Combustible.Api.Modules.SourceMonitoring.Sync;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 
 [ApiController]
 [Route("api/external-sources")]
-public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequests) : ControllerBase
+public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequests, IOptions<ExternalSourcesOptions> options)
+    : ControllerBase
 {
     private const int MaxPageSize = 200;
 
@@ -31,7 +33,12 @@ public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequest
             .ToListAsync(cancellationToken);
 
         return rows
-            .Select(r => new ExternalSourceResponse(r.Code, r.Name, r.LastRun is null ? null : RunResponse.From(r.LastRun, r.Code)))
+            .Select(r => new ExternalSourceResponse(
+                r.Code,
+                r.Name,
+                options.Value.IsDownloadEnabled(r.Code),
+                SyncRequests.AcceptsUploads(r.Code),
+                r.LastRun is null ? null : RunResponse.From(r.LastRun, r.Code)))
             .ToList();
     }
 
