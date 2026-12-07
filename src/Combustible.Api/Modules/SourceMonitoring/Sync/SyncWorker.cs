@@ -46,6 +46,16 @@ public class SyncWorker(IServiceScopeFactory scopeFactory, IOptions<ExternalSour
     {
         try
         {
+            using var scope = scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<SyncScheduler>().RequestDueRunsAsync(stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not schedule sync runs");
+        }
+
+        try
+        {
             bool processed;
             do
             {

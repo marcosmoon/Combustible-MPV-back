@@ -1,4 +1,5 @@
 using Combustible.Api.Data;
+using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
@@ -30,6 +31,8 @@ public class SyncRequests(AppDbContext db, TimeProvider timeProvider, IOptions<E
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
+    public static bool AcceptsUploads(string sourceCode) => sourceCode == SourceCodes.Conuee;
+
     public async Task<SyncRequestResult> RequestDownloadAsync(string code, CancellationToken cancellationToken)
     {
         var source = await FindSourceAsync(code, cancellationToken);
@@ -38,12 +41,12 @@ public class SyncRequests(AppDbContext db, TimeProvider timeProvider, IOptions<E
             return SourceNotFound(code);
         }
 
-        if (!options.Value.Conuee.DownloadEnabled)
+        if (!options.Value.IsDownloadEnabled(source.Code))
         {
             return SyncRequestResult.Rejected(
                 StatusCodes.Status409Conflict,
                 "Descarga deshabilitada",
-                ConueeSourceImporter.DownloadDisabledMessage);
+                source.Code == SourceCodes.Conuee ? ConueeSourceImporter.DownloadDisabledMessage : CneSourceImporter.DownloadDisabledMessage);
         }
 
         return await CreateRunAsync(source, upload: null, cancellationToken);
@@ -57,7 +60,7 @@ public class SyncRequests(AppDbContext db, TimeProvider timeProvider, IOptions<E
             return SourceNotFound(code);
         }
 
-        if (source.Code != SourceCodes.Conuee)
+        if (!AcceptsUploads(source.Code))
         {
             return BadUpload("La fuente no admite archivos.");
         }
