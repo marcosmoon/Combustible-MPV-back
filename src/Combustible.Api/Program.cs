@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.SourceMonitoring;
 using Combustible.Api.Modules.StationsAndPrices;
@@ -14,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<ICurrentUser, UnauthenticatedUser>();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
