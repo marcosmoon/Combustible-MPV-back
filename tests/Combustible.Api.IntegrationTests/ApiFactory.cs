@@ -1,0 +1,69 @@
+using Combustible.Api.Data;
+using Combustible.Api.Modules.SourceMonitoring.Conuee;
+using Combustible.Api.Modules.VehicleReference.CatalogImport;
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+
+namespace Combustible.Api.IntegrationTests;
+
+public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string ConnectionString =
+        "Server=.;Database=CombustibleDB_Tests;Trusted_Connection=True;TrustServerCertificate=True";
+
+    public FakeConueeFileSource Files { get; } = new();
+
+    async Task IAsyncLifetime.InitializeAsync()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(ConnectionString).Options;
+        await using var db = new AppDbContext(options);
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+    }
+
+    public async Task ResetImportedDataAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
+        await db.Set<VehicleCatalogVersion>().ExecuteDeleteAsync();
+        await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError>().ExecuteDeleteAsync();
+        await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun>().ExecuteDeleteAsync();
+        Files.Files.Clear();
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseSetting("ConnectionStrings:Default", ConnectionString);
+        builder.UseSetting("ExternalSources:Conuee:DownloadEnabled", "true");
+        builder.UseSetting("ExternalSources:PollingInterval", "00:00:00.200");
+        builder.ConfigureTestServices(services =>
+        {
+            // The background worker is off by default so tests control when runs are processed.
+            services.RemoveAll<IHostedService>();
+            services.RemoveAll<IConueeFileSource>();
+            services.AddSingleton<IConueeFileSource>(Files);
+        });
+    }
+
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class FakeConueeFileSource : IConueeFileSource
+{
+    public List<ConueeFile> Files { get; } = [];
+
+    public Task<IReadOnlyList<ConueeFile>> GetFilesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ConueeFile>>([.. Files]);
+
+    public static ConueeFile Fixture(string fileName) => new(
+        fileName,
+        $"https://example.test/{fileName}",
+        File.ReadAllBytes(Path.Combine("Fixtures", "Conuee", fileName)));
+}

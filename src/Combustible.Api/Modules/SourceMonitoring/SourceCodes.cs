@@ -1,0 +1,6 @@
+namespace Combustible.Api.Modules.SourceMonitoring;
+
+public static class SourceCodes
+{
+    public const string Conuee = "conuee";
+}

@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207160302_AddStates";
+    public override string LastMigrationId => "20261207173126_AddActiveRunUniqueIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,143 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.ExternalSources.ExternalDataSource", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Code")
+                    .IsUnique();
+
+                b.ToTable("ExternalDataSources");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("c0a0e000-0000-0000-0000-000000000001"),
+                        Code = "conuee",
+                        Name = "CONUEE – Catálogo de rendimientos"
+                    });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("DataSyncRunId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("RawLine")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("RowNumber")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DataSyncRunId");
+
+                b.ToTable("DataSyncErrors");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("DiscardedCount")
+                    .HasColumnType("int");
+
+                b.Property<string>("ErrorMessage")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<Guid>("ExternalDataSourceId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("FinishedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("ImportedCount")
+                    .HasColumnType("int");
+
+                b.Property<int>("NotApplicableCount")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("RequestedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("StartedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<int>("TotalRows")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExternalDataSourceId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_DataSyncHistory_ActiveRun")
+                    .HasFilter("[Status] IN ('Requested', 'Running')");
+
+                b.HasIndex("ExternalDataSourceId", "RequestedAt");
+
+                b.ToTable("DataSyncHistory");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncUpload", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<Guid>("DataSyncRunId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DataSyncRunId");
+
+                b.ToTable("DataSyncUploads");
+            });
 
         modelBuilder.Entity("Combustible.Api.Modules.StationsAndPrices.States.State", b =>
             {
@@ -245,6 +382,105 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleCatalogVersion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("DataSyncRunId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("DiscardedCount")
+                    .HasColumnType("int");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateTimeOffset>("ImportedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("ImportedCount")
+                    .HasColumnType("int");
+
+                b.Property<int>("NotApplicableCount")
+                    .HasColumnType("int");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("char(64)")
+                    .IsFixedLength();
+
+                b.Property<string>("SourceUrl")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<int>("TotalRows")
+                    .HasColumnType("int");
+
+                b.Property<int>("Year")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DataSyncRunId");
+
+                b.HasIndex("Year", "Sha256")
+                    .IsUnique();
+
+                b.ToTable("VehicleCatalogVersions");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleReferenceData", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Brand")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<decimal?>("CombinedKmPerLiter")
+                    .HasPrecision(6, 2)
+                    .HasColumnType("decimal(6,2)");
+
+                b.Property<string>("FuelTypeText")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<bool>("IsApplicable")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("NotApplicableReason")
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<Guid>("VehicleCatalogVersionId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Year")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VehicleCatalogVersionId");
+
+                b.HasIndex("Year", "Brand", "Model");
+
+                b.ToTable("VehicleReferenceData");
+            });
+
         modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.FuelTypes.FuelType", b =>
             {
                 b.Property<Guid>("Id")
@@ -289,6 +525,51 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         CneCode = "diesel",
                         Name = "Diésel"
                     });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", null)
+                    .WithMany()
+                    .HasForeignKey("DataSyncRunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.SourceMonitoring.ExternalSources.ExternalDataSource", null)
+                    .WithMany()
+                    .HasForeignKey("ExternalDataSourceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncUpload", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", null)
+                    .WithMany()
+                    .HasForeignKey("DataSyncRunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleCatalogVersion", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun", null)
+                    .WithMany()
+                    .HasForeignKey("DataSyncRunId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleReferenceData", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.VehicleReference.CatalogImport.VehicleCatalogVersion", null)
+                    .WithMany()
+                    .HasForeignKey("VehicleCatalogVersionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

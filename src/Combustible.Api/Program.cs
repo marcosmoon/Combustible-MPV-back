@@ -1,4 +1,7 @@
+using System.Text.Json.Serialization;
+
 using Combustible.Api.Data;
+using Combustible.Api.Modules.SourceMonitoring;
 using Combustible.Api.Modules.StationsAndPrices;
 using Combustible.Api.Modules.VehicleReference;
 
@@ -8,13 +11,16 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddVehicleReferenceModule();
 builder.Services.AddStationsAndPricesModule();
+builder.Services.AddSourceMonitoringModule();
 
 var app = builder.Build();
 
@@ -37,3 +43,5 @@ app.MapControllers();
 app.MapHealthChecks("/health");
 
 app.Run();
+
+public partial class Program;
