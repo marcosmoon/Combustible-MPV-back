@@ -35,8 +35,7 @@ public static class CneXmlReader
 
             var reason = PlaceIdProblem(placeId)
                 ?? (seen.Contains(placeId) ? "place_id duplicado" : null)
-                ?? (name.Length == 0 ? "Nombre vacío" : null)
-                ?? (coordinates is null ? "Coordenadas inválidas" : null);
+                ?? (name.Length == 0 ? "Nombre vacío" : null);
             if (reason is not null)
             {
                 discarded.Add(Discard(CneFiles.PlacesFileName, place, reason, $"place_id={placeId}; name={name}; x={x}; y={y}"));
@@ -48,8 +47,8 @@ public static class CneXmlReader
                 placeId,
                 string.IsNullOrEmpty(creId) ? null : Truncate(creId, FuelStation.CreIdMaxLength),
                 Truncate(name, FuelStation.NameMaxLength),
-                coordinates!.Value.Latitude,
-                coordinates.Value.Longitude));
+                coordinates?.Latitude,
+                coordinates?.Longitude));
         }
 
         return new CneParsedFile<CneStationRow>(rows, discarded);

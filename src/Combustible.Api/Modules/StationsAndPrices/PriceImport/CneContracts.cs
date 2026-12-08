@@ -7,7 +7,7 @@ public record CneFiles(byte[] Places, byte[] Prices)
     public const string PricesFileName = "prices.xml";
 }
 
-public record CneStationRow(string PlaceId, string? CreId, string Name, decimal Latitude, decimal Longitude);
+public record CneStationRow(string PlaceId, string? CreId, string Name, decimal? Latitude, decimal? Longitude);
 
 public record CnePriceRow(int RowNumber, string PlaceId, string FuelCode, decimal Price);
 
@@ -21,6 +21,7 @@ public record CneImportResult(
     int StationsAdded,
     int StationsUpdated,
     int PricesAdded,
+    int StationsLocated,
     IReadOnlyList<CneDiscardedRow> Discarded);
 
 public class InvalidCneFileException(string message) : Exception(message);

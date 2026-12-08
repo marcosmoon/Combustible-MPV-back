@@ -27,8 +27,6 @@ public class CneXmlReaderTests
     [Theory]
     [InlineData("", "ESTACION", "-99", "20", "place_id vacío")]
     [InlineData("2", "", "-99", "20", "Nombre vacío")]
-    [InlineData("2", "ESTACION", "abc", "20", "Coordenadas inválidas")]
-    [InlineData("2", "ESTACION", "0", "0", "Coordenadas inválidas")]
     [InlineData("1", "ESTACION", "-99", "20", "place_id duplicado")]
     public void ReadPlaces_BadRecord_IsDiscardedAndTheRestIsKept(string id, string name, string x, string y, string reason)
     {
@@ -38,6 +36,20 @@ public class CneXmlReaderTests
         var discarded = Assert.Single(result.Discarded);
         Assert.Equal(reason, discarded.Reason);
         Assert.True(discarded.RowNumber > 0);
+    }
+
+    [Theory]
+    [InlineData("abc", "20")]
+    [InlineData("0", "0")]
+    [InlineData("-99", "120")]
+    public void ReadPlaces_InvalidCoordinates_KeepsTheStationWithoutThem(string x, string y)
+    {
+        var result = CneXmlReader.ReadPlaces(Xml(Place("1", "ESTACION", x, y)));
+
+        var station = Assert.Single(result.Rows);
+        Assert.Null(station.Latitude);
+        Assert.Null(station.Longitude);
+        Assert.Empty(result.Discarded);
     }
 
     [Theory]

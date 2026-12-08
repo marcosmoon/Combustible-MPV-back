@@ -7,8 +7,8 @@ public record FuelStationResponse(
     string? PlaceId,
     string? CreId,
     string Name,
-    decimal Latitude,
-    decimal Longitude,
+    decimal? Latitude,
+    decimal? Longitude,
     FuelStationOrigin Origin)
 {
     public static readonly Expression<Func<FuelStation, FuelStationResponse>> Projection = s =>

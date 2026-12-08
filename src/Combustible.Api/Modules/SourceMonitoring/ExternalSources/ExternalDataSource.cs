@@ -6,6 +6,8 @@ public class ExternalDataSource
 
     public static readonly Guid CneId = new("c0a0e000-0000-0000-0000-000000000002");
 
+    public static readonly Guid InegiMgnId = new("c0a0e000-0000-0000-0000-000000000003");
+
     public Guid Id { get; init; }
 
     public required string Code { get; init; }
