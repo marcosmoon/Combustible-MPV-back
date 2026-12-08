@@ -12,6 +12,7 @@ using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
+using Combustible.Api.Modules.StationsAndPrices.States;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.StationsAndPrices.Stations.PriceHistory;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
@@ -195,6 +196,169 @@ public class CneImportTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/fuel-stations/{unknown}/prices")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/fuel-stations/{unknown}/prices/at?date=2026-01-01")).StatusCode);
     }
+
+    [Fact]
+    public async Task Sync_StationsInsideMunicipalityPolygon_GetItsStateAndMunicipality()
+    {
+        var (stateId, municipalityId) = await AddMunicipalityAsync();
+
+        var run = await SyncAsync(Files());
+
+        Assert.Equal(DataSyncStatus.Succeeded, run.Status);
+        Assert.EndsWith("Ubicación actualizada: 2", run.Summary);
+        var stations = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().ToListAsync());
+        Assert.Equal(2, stations.Count);
+        Assert.All(stations, station =>
+        {
+            Assert.Equal(stateId, station.StateId);
+            Assert.Equal(municipalityId, station.MunicipalityId);
+        });
+    }
+
+    [Fact]
+    public async Task Sync_StationsOutsideEveryPolygon_StayWithoutZoneAndKeepTheirPrices()
+    {
+        await AddMunicipalityAsync(polygonWkt: "POLYGON((10 10, 11 10, 11 11, 10 11, 10 10))");
+
+        var run = await SyncAsync(Files());
+
+        Assert.Equal(DataSyncStatus.Succeeded, run.Status);
+        var stations = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().ToListAsync());
+        Assert.All(stations, station =>
+        {
+            Assert.Null(station.StateId);
+            Assert.Null(station.MunicipalityId);
+        });
+        Assert.Equal((2, 2), await CountsAsync());
+    }
+
+    [Fact]
+    public async Task Sync_SameFilesWithPolygonsTwice_SecondRunIsNoChanges()
+    {
+        await AddMunicipalityAsync();
+        await SyncAsync(Files());
+
+        var second = await SyncAsync(Files());
+
+        Assert.Equal(DataSyncStatus.NoChanges, second.Status);
+    }
+
+    [Fact]
+    public async Task Sync_StationThatLeavesEveryPolygon_LosesItsZoneAndKeepsItsPrices()
+    {
+        await AddMunicipalityAsync();
+        await SyncAsync(Files());
+        await QueryAsync(db => db.Database.ExecuteSqlRawAsync(
+            "UPDATE GeoMunicipalities SET Polygon = geography::STGeomFromText('POLYGON((10 10, 11 10, 11 11, 10 11, 10 10))', 4326)"));
+
+        var run = await SyncAsync(Files("24.00"));
+
+        Assert.Equal(DataSyncStatus.Succeeded, run.Status);
+        Assert.EndsWith("Ubicación actualizada: 2", run.Summary);
+        var stations = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().ToListAsync());
+        Assert.All(stations, station =>
+        {
+            Assert.Null(station.StateId);
+            Assert.Null(station.MunicipalityId);
+        });
+        Assert.Equal((2, 3), await CountsAsync());
+    }
+
+    [Fact]
+    public async Task Sync_DoesNotTouchTheStateOfAManualStation()
+    {
+        var (stateId, _) = await AddMunicipalityAsync();
+        var manualId = Guid.NewGuid();
+        await QueryAsync(async db =>
+        {
+            db.Add(new FuelStation
+            {
+                Id = manualId,
+                Name = "ESTACION MANUAL",
+                Latitude = 20.3m,
+                Longitude = -99.7m,
+                StateId = stateId,
+                Origin = FuelStationOrigin.Manual,
+                CreatedAt = DateTimeOffset.UtcNow,
+                CreatedBy = "test",
+            });
+            return await db.SaveChangesAsync();
+        });
+
+        await SyncAsync(Files());
+
+        var manual = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().SingleAsync(s => s.Id == manualId));
+        Assert.Equal(stateId, manual.StateId);
+        Assert.Null(manual.MunicipalityId);
+    }
+
+    [Fact]
+    public async Task Sync_InvalidCoordinates_DoNotEraseTheStationOrItsPrices()
+    {
+        await AddMunicipalityAsync();
+        var first = await SyncAsync(Files());
+        var stationId = await StationIdAsync("1");
+        var invalidPlace = Station("1", "ESTACION UNO").Replace("<x>-99.7</x>", "<x>no-es-numero</x>");
+        var files = Files("25.00") with { Places = Xml(invalidPlace + Station("2", "ESTACION DOS")) };
+
+        var run = await SyncAsync(files);
+
+        Assert.Equal(DataSyncStatus.Succeeded, run.Status);
+        Assert.Equal(0, run.DiscardedCount);
+        var station = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().SingleAsync(s => s.Id == stationId));
+        Assert.Equal(first.Id, station.LastDataSyncRunId);
+        Assert.NotNull(station.StateId);
+        Assert.Equal((20.3m, -99.7m), (station.Latitude, station.Longitude));
+        var history = await factory.CreateClient()
+            .GetFromJsonAsync<PagedResponse<FuelPriceResponse>>($"/api/fuel-stations/{stationId}/prices", Json);
+        Assert.Equal([25.00m, 22.95m], history!.Items.Select(p => p.Price));
+    }
+
+    [Fact]
+    public async Task Sync_NewStationWithInvalidCoordinates_IsSavedWithoutZoneAndLocatedOnceTheyArrive()
+    {
+        var (stateId, _) = await AddMunicipalityAsync();
+        var invalidPlace = Station("1", "ESTACION UNO").Replace("<x>-99.7</x>", "<x>no-es-numero</x>");
+        var files = Files() with { Places = Xml(invalidPlace + Station("2", "ESTACION DOS")) };
+
+        await SyncAsync(files);
+
+        var stationId = await StationIdAsync("1");
+        var station = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().SingleAsync(s => s.Id == stationId));
+        Assert.Null(station.Latitude);
+        Assert.Null(station.StateId);
+        Assert.Equal((2, 2), await CountsAsync());
+        Assert.Equal(DataSyncStatus.NoChanges, (await SyncAsync(files)).Status);
+
+        await SyncAsync(Files());
+
+        station = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().SingleAsync(s => s.Id == stationId));
+        Assert.Equal(20.3m, station.Latitude);
+        Assert.Equal(stateId, station.StateId);
+    }
+
+    [Fact]
+    public async Task Sync_OfTheInegiSource_IsRejectedBecauseItHasNoDownload()
+    {
+        var response = await factory.CreateClient().PostAsync("/api/external-sources/inegi-mgn/sync", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("La fuente no admite descarga.", await response.Content.ReadAsStringAsync());
+    }
+
+    private Task<(Guid StateId, Guid MunicipalityId)> AddMunicipalityAsync(
+        string cveEnt = "22",
+        string cveMun = "001",
+        string polygonWkt = "POLYGON((-100 20, -99 20, -99 21, -100 21, -100 20))") =>
+        QueryAsync(async db =>
+        {
+            var stateId = await db.Set<State>().Where(s => s.CveEnt == cveEnt).Select(s => s.Id).SingleAsync();
+            var municipalityId = Guid.NewGuid();
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO GeoMunicipalities (Id, StateId, CveMun, Name, Polygon) VALUES ({0}, {1}, {2}, {3}, geography::STGeomFromText({4}, 4326))",
+                municipalityId, stateId, cveMun, $"MUNICIPIO {cveMun}", polygonWkt);
+            return (stateId, municipalityId);
+        });
 
     [Fact]
     public async Task Scheduler_AtSevenPm_RequestsTheFirstAttemptOnlyOnce()

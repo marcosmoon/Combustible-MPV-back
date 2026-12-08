@@ -27,6 +27,12 @@ public class ExternalDataSourceConfiguration : IEntityTypeConfiguration<External
             DailyAt = new TimeOnly(19, 0),
             RetryCount = 3,
             RetryIntervalMinutes = 30,
+        },
+        new ExternalDataSource
+        {
+            Id = ExternalDataSource.InegiMgnId,
+            Code = SourceCodes.InegiMgn,
+            Name = "INEGI – Marco Geoestadístico",
         });
     }
 }

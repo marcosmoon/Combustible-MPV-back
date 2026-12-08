@@ -25,6 +25,11 @@ public class FuelStationConfiguration : IEntityTypeConfiguration<FuelStation>
             .HasForeignKey(s => s.StateId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<GeoMunicipality>()
+            .WithMany()
+            .HasForeignKey(s => s.MunicipalityId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(s => s.PlaceId).IsUnique().HasFilter("[PlaceId] IS NOT NULL");
         builder.HasIndex(s => s.Name);
     }

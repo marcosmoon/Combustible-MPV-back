@@ -40,6 +40,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
         await db.Set<FuelPrice>().ExecuteDeleteAsync();
         await db.Set<FuelStation>().ExecuteDeleteAsync();
+        await db.Set<Combustible.Api.Modules.StationsAndPrices.States.GeoMunicipality>().ExecuteDeleteAsync();
         await db.Set<VehicleCatalogVersion>().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError>().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncRun>().ExecuteDeleteAsync();

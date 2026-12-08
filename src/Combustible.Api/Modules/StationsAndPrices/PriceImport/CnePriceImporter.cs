@@ -26,8 +26,8 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
             PlaceId nvarchar(20) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
             CreId nvarchar(50) COLLATE DATABASE_DEFAULT NULL,
             Name nvarchar(300) COLLATE DATABASE_DEFAULT NOT NULL,
-            Latitude decimal(9,6) NOT NULL,
-            Longitude decimal(9,6) NOT NULL);
+            Latitude decimal(9,6) NULL,
+            Longitude decimal(9,6) NULL);
         CREATE TABLE #CnePrices (
             RowNumber int NOT NULL,
             PlaceId nvarchar(20) COLLATE DATABASE_DEFAULT NOT NULL,
@@ -38,13 +38,14 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
 
     private const string DropStagingSql = "DROP TABLE #CneStations; DROP TABLE #CnePrices;";
 
+    // A station does not move: invalid coordinates in a file keep the last valid ones.
     private const string UpdateStationsSql = """
         UPDATE s
-        SET s.Name = t.Name, s.CreId = t.CreId, s.Latitude = t.Latitude, s.Longitude = t.Longitude,
+        SET s.Name = t.Name, s.CreId = t.CreId, s.Latitude = COALESCE(t.Latitude, s.Latitude), s.Longitude = COALESCE(t.Longitude, s.Longitude),
             s.UpdatedAt = @now, s.UpdatedBy = @user, s.LastDataSyncRunId = @runId
         FROM FuelStations s
         JOIN #CneStations t ON t.PlaceId = s.PlaceId
-        WHERE EXISTS (SELECT s.Name, s.CreId, s.Latitude, s.Longitude EXCEPT SELECT t.Name, t.CreId, t.Latitude, t.Longitude)
+        WHERE EXISTS (SELECT s.Name, s.CreId, s.Latitude, s.Longitude EXCEPT SELECT t.Name, t.CreId, COALESCE(t.Latitude, s.Latitude), COALESCE(t.Longitude, s.Longitude))
         """;
 
     private const string InsertStationsSql = """
@@ -75,6 +76,34 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
         WHERE latest.Price IS NULL OR latest.Price <> p.Price
         """;
 
+    // The state and municipality come from the INEGI polygons, never from the CNE file.
+    // The spatial index is forced: left to choose, SQL Server scans every polygon and the import times out.
+    private const string LocateStationsSql = """
+        UPDATE s
+        SET s.StateId = located.StateId, s.MunicipalityId = located.MunicipalityId
+        FROM FuelStations s
+        JOIN #CneStations t ON t.PlaceId = s.PlaceId
+        CROSS APPLY (
+            SELECT TOP (1) m.StateId, m.Id AS MunicipalityId
+            FROM GeoMunicipalities m WITH (INDEX(IX_GeoMunicipalities_Polygon))
+            WHERE m.Polygon.STContains(s.Point) = 1
+            ORDER BY m.Id) located
+        WHERE s.StateId IS NULL OR s.StateId <> located.StateId
+            OR s.MunicipalityId IS NULL OR s.MunicipalityId <> located.MunicipalityId
+        """;
+
+    // Coordinates with no INEGI polygon (invalid or outside Mexico) leave the station without a zone.
+    private const string ClearUnlocatableStationsSql = """
+        UPDATE s
+        SET s.StateId = NULL, s.MunicipalityId = NULL
+        FROM FuelStations s
+        JOIN #CneStations t ON t.PlaceId = s.PlaceId
+        WHERE (s.StateId IS NOT NULL OR s.MunicipalityId IS NOT NULL)
+            AND NOT EXISTS (
+                SELECT 1 FROM GeoMunicipalities m WITH (INDEX(IX_GeoMunicipalities_Polygon))
+                WHERE m.Polygon.STContains(s.Point) = 1)
+        """;
+
     /// <exception cref="InvalidCneFileException">A file is invalid; nothing was written.</exception>
     public async Task<CneImportResult> ApplyAsync(CneFiles files, Guid dataSyncRunId, CancellationToken cancellationToken)
     {
@@ -100,6 +129,8 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
         var added = await ExecuteAsync(AuditedCommand(InsertStationsSql));
         var orphans = await ReadOrphansAsync();
         var pricesAdded = await ExecuteAsync(AuditedCommand(InsertPricesSql));
+        var located = await ExecuteAsync(Command(LocateStationsSql));
+        var cleared = await ExecuteAsync(Command(ClearUnlocatableStationsSql));
         await ExecuteAsync(Command(DropStagingSql));
 
         return new CneImportResult(
@@ -108,6 +139,7 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
             added,
             updated,
             pricesAdded,
+            located + cleared,
             [.. places.Discarded, .. prices.Discarded, .. orphans]);
 
         SqlCommand Command(string sql) =>
@@ -170,7 +202,7 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
         table.Columns.Add("Longitude", typeof(decimal));
         foreach (var station in stations)
         {
-            table.Rows.Add(station.PlaceId, (object?)station.CreId ?? DBNull.Value, station.Name, station.Latitude, station.Longitude);
+            table.Rows.Add(station.PlaceId, (object?)station.CreId ?? DBNull.Value, station.Name, (object?)station.Latitude ?? DBNull.Value, (object?)station.Longitude ?? DBNull.Value);
         }
 
         return table;

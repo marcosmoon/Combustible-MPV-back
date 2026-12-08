@@ -46,7 +46,12 @@ public class SyncRequests(AppDbContext db, TimeProvider timeProvider, IOptions<E
             return SyncRequestResult.Rejected(
                 StatusCodes.Status409Conflict,
                 "Descarga deshabilitada",
-                source.Code == SourceCodes.Conuee ? ConueeSourceImporter.DownloadDisabledMessage : CneSourceImporter.DownloadDisabledMessage);
+                source.Code switch
+                {
+                    SourceCodes.Conuee => ConueeSourceImporter.DownloadDisabledMessage,
+                    SourceCodes.Cne => CneSourceImporter.DownloadDisabledMessage,
+                    _ => "La fuente no admite descarga.",
+                });
         }
 
         return await CreateRunAsync(source, upload: null, cancellationToken);

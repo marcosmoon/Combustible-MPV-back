@@ -64,7 +64,7 @@ public class CneSourceImporter(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var changes = imported.StationsAdded + imported.StationsUpdated + imported.PricesAdded;
+        var changes = imported.StationsAdded + imported.StationsUpdated + imported.PricesAdded + imported.StationsLocated;
         return new SyncResult(
             changes == 0 ? DataSyncStatus.NoChanges : DataSyncStatus.Succeeded,
             imported.StationRows + imported.PriceRows,
@@ -75,7 +75,13 @@ public class CneSourceImporter(
             Summarize(imported));
     }
 
-    private static string Summarize(CneImportResult result) => string.Create(
-        Culture,
-        $"Estaciones: {result.StationRows:N0} ({result.StationsAdded:N0} nuevas, {result.StationsUpdated:N0} actualizadas) · Precios: {result.PriceRows:N0} ({result.PricesAdded:N0} nuevos)");
+    private static string Summarize(CneImportResult result)
+    {
+        var summary = string.Create(
+            Culture,
+            $"Estaciones: {result.StationRows:N0} ({result.StationsAdded:N0} nuevas, {result.StationsUpdated:N0} actualizadas) · Precios: {result.PriceRows:N0} ({result.PricesAdded:N0} nuevos)");
+        return result.StationsLocated == 0
+            ? summary
+            : $"{summary} · Ubicación actualizada: {result.StationsLocated:N0}";
+    }
 }

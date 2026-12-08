@@ -18,6 +18,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<State> States => Set<State>();
 
+    public DbSet<GeoMunicipality> GeoMunicipalities => Set<GeoMunicipality>();
+
     public DbSet<FuelStation> FuelStations => Set<FuelStation>();
 
     public DbSet<FuelPrice> FuelPriceHistory => Set<FuelPrice>();

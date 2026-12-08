@@ -22,11 +22,14 @@ public class FuelStation
 
     public required string Name { get; set; }
 
-    public decimal Latitude { get; set; }
+    /// <summary>Null, together with <see cref="Longitude"/>, when CNE never published valid coordinates.</summary>
+    public decimal? Latitude { get; set; }
 
-    public decimal Longitude { get; set; }
+    public decimal? Longitude { get; set; }
 
     public Guid? StateId { get; set; }
+
+    public Guid? MunicipalityId { get; set; }
 
     public FuelStationOrigin Origin { get; init; }
 
