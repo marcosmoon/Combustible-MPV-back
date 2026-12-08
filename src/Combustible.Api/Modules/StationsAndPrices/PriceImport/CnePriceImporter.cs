@@ -1,6 +1,7 @@
 using System.Data;
 
 using Combustible.Api.Data;
+using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 
@@ -14,7 +15,7 @@ namespace Combustible.Api.Modules.StationsAndPrices.PriceImport;
 /// Applies the CNE publications to stations and price history, set-based. The caller owns the transaction,
 /// which must already be open on the shared <see cref="AppDbContext"/>.
 /// </summary>
-public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
+public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider, ReferencePriceCalculator referencePrices)
 {
     public const string AuditUser = "sync:cne";
     public const string OrphanPriceReason = "Precio sin estación";
@@ -131,6 +132,7 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider)
         var pricesAdded = await ExecuteAsync(AuditedCommand(InsertPricesSql));
         var located = await ExecuteAsync(Command(LocateStationsSql));
         var cleared = await ExecuteAsync(Command(ClearUnlocatableStationsSql));
+        await referencePrices.RecalculateAsync(now, cancellationToken);
         await ExecuteAsync(Command(DropStagingSql));
 
         return new CneImportResult(

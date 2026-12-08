@@ -1,5 +1,6 @@
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
+using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.States;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
@@ -23,6 +24,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<FuelStation> FuelStations => Set<FuelStation>();
 
     public DbSet<FuelPrice> FuelPriceHistory => Set<FuelPrice>();
+
+    public DbSet<ReferencePrice> ReferencePrices => Set<ReferencePrice>();
 
     public DbSet<ExternalDataSource> ExternalDataSources => Set<ExternalDataSource>();
 

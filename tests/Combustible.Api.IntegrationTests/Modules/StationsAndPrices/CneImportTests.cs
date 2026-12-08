@@ -12,6 +12,8 @@ using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
+using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
+using Combustible.Api.Modules.StationsAndPrices.ReferencePrices.ListReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.States;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.StationsAndPrices.Stations.PriceHistory;
@@ -241,6 +243,13 @@ public class CneImportTests(ApiFactory factory) : IAsyncLifetime
         var second = await SyncAsync(Files());
 
         Assert.Equal(DataSyncStatus.NoChanges, second.Status);
+        var references = await QueryAsync(db => db.Set<ReferencePrice>().AsNoTracking().ToListAsync());
+        Assert.NotEmpty(references);
+        Assert.All(references, reference =>
+        {
+            Assert.Equal(23.025m, reference.Price);
+            Assert.Equal(2, reference.StationCount);
+        });
     }
 
     [Fact]
@@ -262,6 +271,10 @@ public class CneImportTests(ApiFactory factory) : IAsyncLifetime
             Assert.Null(station.MunicipalityId);
         });
         Assert.Equal((2, 3), await CountsAsync());
+        var lastImportAt = await QueryAsync(db => db.Set<FuelPrice>().MaxAsync(p => p.EffectiveAt));
+        var lastCutoff = DateOnly.FromDateTime(MexicoTime.ToLocal(lastImportAt));
+        var references = await QueryAsync(db => db.Set<ReferencePrice>().AsNoTracking().ToListAsync());
+        Assert.DoesNotContain(references, reference => reference.CutoffDate == lastCutoff);
     }
 
     [Fact]
@@ -335,6 +348,99 @@ public class CneImportTests(ApiFactory factory) : IAsyncLifetime
         station = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().SingleAsync(s => s.Id == stationId));
         Assert.Equal(20.3m, station.Latitude);
         Assert.Equal(stateId, station.StateId);
+    }
+
+    [Fact]
+    public async Task Sync_StationsInAZone_CreateTheMedianReferencePrice()
+    {
+        var (stateId, _) = await AddMunicipalityAsync();
+        var stateName = await QueryAsync(db => db.States.Where(s => s.Id == stateId).Select(s => s.Name).SingleAsync());
+
+        await SyncAsync(Files());
+
+        var prices = await factory.CreateClient().GetFromJsonAsync<PagedResponse<ReferencePriceResponse>>(
+            $"/api/reference-prices?stateId={stateId}&fuelTypeId={FuelType.MagnaId}", Json);
+        var reference = Assert.Single(prices!.Items);
+        Assert.Equal(stateId, reference.StateId);
+        Assert.Equal(stateName, reference.StateName);
+        Assert.Equal(FuelType.MagnaId, reference.FuelTypeId);
+        Assert.Equal("Magna", reference.FuelTypeName);
+        Assert.Equal(23.025m, reference.Price);
+        Assert.Equal(2, reference.StationCount);
+        Assert.Equal(ReferencePriceOrigin.CneCalculated, reference.Origin);
+        var effectiveAt = await QueryAsync(db => db.Set<FuelPrice>().MaxAsync(p => p.EffectiveAt));
+        Assert.Equal(DateOnly.FromDateTime(MexicoTime.ToLocal(effectiveAt)), reference.CutoffDate);
+
+        var premium = await factory.CreateClient().GetFromJsonAsync<PagedResponse<ReferencePriceResponse>>(
+            $"/api/reference-prices?stateId={stateId}&fuelTypeId={FuelType.PremiumId}", Json);
+        Assert.Empty(premium!.Items);
+    }
+
+    [Fact]
+    public async Task Sync_StationsWithoutZone_DoNotCountForTheReference()
+    {
+        await AddMunicipalityAsync();
+        var outside = Station("2", "ESTACION DOS").Replace("<x>-99.7</x><y>20.3</y>", "<x>10.5</x><y>10.5</y>");
+        var files = Files() with { Places = Xml(Station("1", "ESTACION UNO") + outside) };
+
+        await SyncAsync(files);
+
+        var reference = await QueryAsync(db => db.Set<ReferencePrice>().AsNoTracking().SingleAsync());
+        Assert.Equal(22.95m, reference.Price);
+        Assert.Equal(1, reference.StationCount);
+    }
+
+    [Fact]
+    public async Task Sync_ChangedPrice_RecalculatesTheReferenceOfTheSameCutoffDate()
+    {
+        var (stateId, _) = await AddMunicipalityAsync();
+        await SyncAsync(Files());
+
+        await SyncAsync(Files("24.00"));
+
+        var lastImportAt = await QueryAsync(db => db.Set<FuelPrice>().MaxAsync(p => p.EffectiveAt));
+        var lastCutoff = DateOnly.FromDateTime(MexicoTime.ToLocal(lastImportAt));
+        var reference = await QueryAsync(db => db.Set<ReferencePrice>().AsNoTracking()
+            .SingleAsync(r => r.StateId == stateId && r.FuelTypeId == FuelType.MagnaId && r.CutoffDate == lastCutoff));
+        Assert.Equal(23.55m, reference.Price);
+        Assert.Equal(2, reference.StationCount);
+        Assert.Equal(1, await QueryAsync(db => db.Set<ReferencePrice>().CountAsync(r => r.CutoffDate == lastCutoff)));
+    }
+
+    [Fact]
+    public async Task Sync_IgnoresPricesNotPublishedByCne()
+    {
+        var (stateId, _) = await AddMunicipalityAsync();
+        var manualId = Guid.NewGuid();
+        await QueryAsync(async db =>
+        {
+            db.Add(new FuelStation
+            {
+                Id = manualId,
+                Name = "ESTACION MANUAL",
+                StateId = stateId,
+                Origin = FuelStationOrigin.Manual,
+                CreatedAt = DateTimeOffset.UtcNow,
+                CreatedBy = "test",
+            });
+            db.Add(new FuelPrice
+            {
+                Id = Guid.NewGuid(),
+                FuelStationId = manualId,
+                FuelTypeId = FuelType.MagnaId,
+                Price = 99m,
+                EffectiveAt = DateTimeOffset.UtcNow,
+                DataSyncRunId = null,
+            });
+            return await db.SaveChangesAsync();
+        });
+
+        await SyncAsync(Files());
+
+        var reference = await QueryAsync(db => db.Set<ReferencePrice>().AsNoTracking()
+            .SingleAsync(r => r.StateId == stateId && r.FuelTypeId == FuelType.MagnaId));
+        Assert.Equal(2, reference.StationCount);
+        Assert.Equal(23.025m, reference.Price);
     }
 
     [Fact]
