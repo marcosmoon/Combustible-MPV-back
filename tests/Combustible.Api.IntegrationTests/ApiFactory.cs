@@ -1,4 +1,6 @@
 using Combustible.Api.Data;
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
@@ -25,6 +27,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public FakeCneFileSource CneSource { get; } = new();
 
+    public FakeCorporateDirectory CorporateDirectory { get; } = new();
+
     async Task IAsyncLifetime.InitializeAsync()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(ConnectionString).Options;
@@ -50,6 +54,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         CneSource.Files = null;
     }
 
+    public async Task ResetClientDataAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<ClientSettings>().ExecuteDeleteAsync();
+        await db.Set<Client>().ExecuteDeleteAsync();
+        CorporateDirectory.Companies.Clear();
+        CorporateDirectory.Unavailable = false;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);
@@ -64,6 +78,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IConueeFileSource>(Files);
             services.RemoveAll<ICneFileSource>();
             services.AddSingleton<ICneFileSource>(CneSource);
+            services.RemoveAll<ICorporateDirectory>();
+            services.AddSingleton<ICorporateDirectory>(CorporateDirectory);
         });
     }
 
@@ -89,4 +105,16 @@ public sealed class FakeCneFileSource : ICneFileSource
 
     public Task<CneFiles> GetFilesAsync(CancellationToken cancellationToken) =>
         Task.FromResult(Files ?? throw new InvalidOperationException("No CNE files were set up."));
+}
+
+public sealed class FakeCorporateDirectory : ICorporateDirectory
+{
+    public List<CorporateCompany> Companies { get; } = [];
+
+    public bool Unavailable { get; set; }
+
+    public Task<IReadOnlyList<CorporateCompany>> ListCompaniesAsync(CancellationToken cancellationToken) =>
+        Unavailable
+            ? throw new CorporateDirectoryUnavailableException()
+            : Task.FromResult<IReadOnlyList<CorporateCompany>>([.. Companies]);
 }

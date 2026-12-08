@@ -1,0 +1,160 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using Combustible.Api.Data;
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Combustible.Api.IntegrationTests.Modules.ClientsAndAccess;
+
+[Collection(IntegrationCollection.Name)]
+public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public Task InitializeAsync() => factory.ResetClientDataAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Available_ReturnsCorporateCompaniesThatAreNotActivated()
+    {
+        factory.CorporateDirectory.Companies.AddRange(
+            new CorporateCompany("empresa-a", "Empresa A"),
+            new CorporateCompany("empresa-b", "Empresa B"),
+            new CorporateCompany("empresa-c", "Empresa C"));
+        var client = factory.CreateClient();
+
+        await client.PostAsJsonAsync("/api/clients", new { externalId = "empresa-b" });
+
+        var available = await client.GetFromJsonAsync<List<AvailableCompanyResponse>>("/api/clients/available", Json);
+
+        Assert.Collection(
+            available!,
+            c => Assert.Equal("empresa-a", c.ExternalId),
+            c => Assert.Equal("empresa-c", c.ExternalId));
+    }
+
+    [Fact]
+    public async Task WhenTheCorporateDirectoryIsDown_ReturnsServiceUnavailable()
+    {
+        factory.CorporateDirectory.Unavailable = true;
+        var client = factory.CreateClient();
+
+        var available = await client.GetAsync("/api/clients/available");
+        var activate = await client.PostAsJsonAsync("/api/clients", new { externalId = "empresa-a" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, available.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, activate.StatusCode);
+    }
+
+    [Fact]
+    public async Task Activate_CreatesClientWithDefaultSettings()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/clients", new { externalId = "empresa-a" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<ClientResponse>(Json))!;
+        Assert.Null(response.Headers.Location);
+        Assert.Equal("empresa-a", created.ExternalId);
+        Assert.Equal("Empresa A", created.Name);
+        Assert.NotEqual(default, created.ActivatedAt);
+
+        var saved = await QueryAsync(async db =>
+        {
+            var savedClient = await db.Set<Client>().AsNoTracking().SingleAsync(c => c.Id == created.Id);
+            var settings = await db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id);
+            return (Client: savedClient, Settings: settings);
+        });
+        Assert.Equal("sin-autenticar", saved.Client.ActivatedBy);
+        Assert.Equal(ClientSettingsDefaults.PerformanceTolerancePercent, saved.Settings.PerformanceTolerancePercent);
+        Assert.Equal(ClientSettingsDefaults.PriceTolerancePercent, saved.Settings.PriceTolerancePercent);
+        Assert.Equal(ClientSettingsDefaults.DefaultKmPerDay, saved.Settings.DefaultKmPerDay);
+        Assert.Equal(20m, saved.Settings.PerformanceTolerancePercent);
+        Assert.Equal(5m, saved.Settings.PriceTolerancePercent);
+        Assert.Equal(120m, saved.Settings.DefaultKmPerDay);
+    }
+
+    [Fact]
+    public async Task Activate_WithUnknownCompany_ReturnsFieldError()
+    {
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/clients", new { externalId = "no-existe" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Equal(ClientService.NotInDirectoryMessage, Assert.Single(problem!.Errors["externalId"]));
+    }
+
+    [Fact]
+    public async Task Activate_WithoutCompany_ReturnsFieldError()
+    {
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/clients", new { externalId = "  " });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Contains("externalId", problem!.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Activate_TrimsAndIgnoresCaseOfTheCompanyId()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/clients", new { externalId = "  EMPRESA-A  " });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<ClientResponse>(Json))!;
+        Assert.Equal("empresa-a", created.ExternalId);
+    }
+
+    [Fact]
+    public async Task Activate_Twice_ReturnsConflict()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+
+        await client.PostAsJsonAsync("/api/clients", new { externalId = "empresa-a" });
+        var response = await client.PostAsJsonAsync("/api/clients", new { externalId = "empresa-a" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>(Json);
+        Assert.Equal(ClientService.DuplicateMessage, problem!.Detail);
+        Assert.Equal(1, await QueryAsync(db => db.Set<Client>().CountAsync(c => c.ExternalId == "empresa-a")));
+    }
+
+    [Fact]
+    public async Task List_ReturnsActivatedClientsSortedByName()
+    {
+        factory.CorporateDirectory.Companies.AddRange(
+            new CorporateCompany("empresa-b", "Zeta"),
+            new CorporateCompany("empresa-a", "Alfa"));
+        var client = factory.CreateClient();
+        await client.PostAsJsonAsync("/api/clients", new { externalId = "empresa-b" });
+        await client.PostAsJsonAsync("/api/clients", new { externalId = "empresa-a" });
+
+        var list = await client.GetFromJsonAsync<List<ClientResponse>>("/api/clients", Json);
+
+        Assert.Collection(
+            list!,
+            c => Assert.Equal("Alfa", c.Name),
+            c => Assert.Equal("Zeta", c.Name));
+        Assert.All(list!, c => Assert.NotEqual(default, c.ActivatedAt));
+    }
+
+    private async Task<T> QueryAsync<T>(Func<AppDbContext, Task<T>> query)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    private sealed record ProblemResponse(Dictionary<string, string[]> Errors);
+
+    private sealed record ProblemDetailsResponse(string? Detail);
+}

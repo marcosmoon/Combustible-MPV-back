@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208052903_AddReferencePrices";
+    public override string LastMigrationId => "20261208235112_AddClients";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,81 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("ActivatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("ActivatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("ExternalId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExternalId")
+                    .IsUnique();
+
+                b.ToTable("Clients");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.Clients.ClientSettings", b =>
+            {
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<decimal>("DefaultKmPerDay")
+                    .HasPrecision(8, 2)
+                    .HasColumnType("decimal(8,2)");
+
+                b.Property<decimal>("PerformanceTolerancePercent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<decimal>("PriceTolerancePercent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("CompanyId");
+
+                b.ToTable("ClientSettings", t =>
+                    {
+                        t.HasCheckConstraint("CK_ClientSettings_DefaultKmPerDay", "[DefaultKmPerDay] > 0");
+
+                        t.HasCheckConstraint("CK_ClientSettings_PerformanceTolerancePercent", "[PerformanceTolerancePercent] >= 0 AND [PerformanceTolerancePercent] <= 100");
+
+                        t.HasCheckConstraint("CK_ClientSettings_PriceTolerancePercent", "[PriceTolerancePercent] >= 0 AND [PriceTolerancePercent] <= 100");
+                    });
+            });
 
         modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.ExternalSources.ExternalDataSource", b =>
             {
@@ -818,6 +893,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_VehicleModels_TankLiters", "[TankLiters] > 0");
                     });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.Clients.ClientSettings", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithOne()
+                    .HasForeignKey("Combustible.Api.Modules.ClientsAndAccess.Clients.ClientSettings", "CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError", b =>
