@@ -1,6 +1,8 @@
 using Combustible.Api.Common.Paging;
+using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
+using Combustible.Api.Modules.VehicleReference.CatalogImport;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,20 +27,39 @@ public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequest
             {
                 s.Code,
                 s.Name,
+                s.DailyAt,
                 LastRun = db.Set<DataSyncRun>()
                     .Where(r => r.ExternalDataSourceId == s.Id)
+                    .OrderByDescending(r => r.RequestedAt)
+                    .FirstOrDefault(),
+                LastSuccess = db.Set<DataSyncRun>()
+                    .Where(r => r.ExternalDataSourceId == s.Id
+                        && (r.Status == DataSyncStatus.Succeeded || r.Status == DataSyncStatus.NoChanges))
+                    .OrderByDescending(r => r.RequestedAt)
+                    .FirstOrDefault(),
+                LastChange = db.Set<DataSyncRun>()
+                    .Where(r => r.ExternalDataSourceId == s.Id && r.Status == DataSyncStatus.Succeeded)
                     .OrderByDescending(r => r.RequestedAt)
                     .FirstOrDefault(),
             })
             .ToListAsync(cancellationToken);
 
+        // Newest catalog year, not the last file imported: an older year can be uploaded afterwards.
+        var conueeYear = await db.Set<VehicleCatalogVersion>()
+            .MaxAsync(v => (int?)v.Year, cancellationToken);
+
         return rows
+            .Where(r => IsMonitorable(r.Code, r.DailyAt))
             .Select(r => new ExternalSourceResponse(
                 r.Code,
                 r.Name,
                 options.Value.IsDownloadEnabled(r.Code),
                 SyncRequests.AcceptsUploads(r.Code),
-                r.LastRun is null ? null : RunResponse.From(r.LastRun, r.Code)))
+                r.DailyAt,
+                r.LastRun is null ? null : RunResponse.From(r.LastRun, r.Code),
+                r.LastSuccess is null ? null : RunResponse.From(r.LastSuccess, r.Code),
+                PublishedOn(r.Code, r.LastChange),
+                r.Code == SourceCodes.Conuee ? conueeYear : null))
             .ToList();
     }
 
@@ -87,6 +108,16 @@ public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequest
             .ToListAsync(cancellationToken);
         return new PagedResponse<SyncErrorResponse>(items, page, pageSize, total);
     }
+
+    /// <summary>Only sources a superadmin can monitor or request from this screen (not the INEGI reference load).</summary>
+    private bool IsMonitorable(string code, TimeOnly? dailyAt) =>
+        dailyAt is not null || options.Value.IsDownloadEnabled(code) || SyncRequests.AcceptsUploads(code);
+
+    /// <summary>The CNE feed has no publication date: the cut is the last run that actually changed its data.</summary>
+    private static DateOnly? PublishedOn(string code, DataSyncRun? lastChange) =>
+        code == SourceCodes.Cne && lastChange?.FinishedAt is { } finishedAt
+            ? DateOnly.FromDateTime(MexicoTime.ToLocal(finishedAt))
+            : null;
 
     private ActionResult<RunResponse> ToActionResult(string code, SyncRequestResult result) =>
         result switch

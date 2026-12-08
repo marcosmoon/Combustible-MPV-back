@@ -31,6 +31,15 @@ public record RunResponse(
         run.Summary);
 }
 
-public record ExternalSourceResponse(string Code, string Name, bool CanDownload, bool CanUpload, RunResponse? LastRun);
+public record ExternalSourceResponse(
+    string Code,
+    string Name,
+    bool CanDownload,
+    bool CanUpload,
+    TimeOnly? DailyAt,
+    RunResponse? LastRun,
+    RunResponse? LastSuccess,
+    DateOnly? PublishedOn,
+    int? CatalogYear);
 
 public record SyncErrorResponse(Guid Id, string FileName, int RowNumber, string Reason, string? RawLine);
