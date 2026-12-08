@@ -2,6 +2,7 @@ using Combustible.Api.Data;
 using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
+using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 
@@ -38,6 +39,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
         await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
+        await db.Set<ReferencePrice>().ExecuteDeleteAsync();
         await db.Set<FuelPrice>().ExecuteDeleteAsync();
         await db.Set<FuelStation>().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.StationsAndPrices.States.GeoMunicipality>().ExecuteDeleteAsync();
