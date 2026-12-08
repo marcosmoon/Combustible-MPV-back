@@ -1,0 +1,31 @@
+namespace Combustible.Api.Modules.ClientsAndAccess.Clients;
+
+/// <summary>Evaluation parameters of an activated client.</summary>
+public class ClientSettings
+{
+    /// <summary>Same value as <see cref="Client.Id"/>; one settings row per client.</summary>
+    public Guid CompanyId { get; init; }
+
+    public decimal PerformanceTolerancePercent { get; set; }
+
+    public decimal PriceTolerancePercent { get; set; }
+
+    public decimal DefaultKmPerDay { get; set; }
+
+    public DateTimeOffset CreatedAt { get; init; }
+
+    public required string CreatedBy { get; init; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public string? UpdatedBy { get; set; }
+}
+
+public static class ClientSettingsDefaults
+{
+    public const decimal PerformanceTolerancePercent = 20m;
+
+    public const decimal PriceTolerancePercent = 5m;
+
+    public const decimal DefaultKmPerDay = 120m;
+}

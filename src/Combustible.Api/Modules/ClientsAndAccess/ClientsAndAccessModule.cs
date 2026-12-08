@@ -1,0 +1,24 @@
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Combustible.Api.Modules.ClientsAndAccess;
+
+public static class ClientsAndAccessModule
+{
+    public static IServiceCollection AddClientsAndAccessModule(this IServiceCollection services)
+    {
+        services.AddOptions<CorporateDirectoryOptions>().BindConfiguration(CorporateDirectoryOptions.SectionName);
+        services.AddDbContext<CorporateDbContext>((provider, options) => options.UseSqlServer(
+            provider.GetRequiredService<IConfiguration>().GetConnectionString(TarjetasCorporateDirectory.ConnectionStringName)));
+        // Without a corporate connection string, the companies listed in configuration are used.
+        services.AddScoped<ICorporateDirectory>(provider =>
+            string.IsNullOrWhiteSpace(provider.GetRequiredService<IConfiguration>()
+                .GetConnectionString(TarjetasCorporateDirectory.ConnectionStringName))
+                ? ActivatorUtilities.CreateInstance<ConfiguredCorporateDirectory>(provider)
+                : ActivatorUtilities.CreateInstance<TarjetasCorporateDirectory>(provider));
+        services.AddScoped<ClientService>();
+        return services;
+    }
+}

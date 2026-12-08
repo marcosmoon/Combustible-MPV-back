@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.ClientsAndAccess;
 using Combustible.Api.Modules.SourceMonitoring;
 using Combustible.Api.Modules.StationsAndPrices;
 using Combustible.Api.Modules.VehicleReference;
@@ -20,6 +21,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddClientsAndAccessModule();
 builder.Services.AddVehicleReferenceModule();
 builder.Services.AddStationsAndPricesModule();
 builder.Services.AddSourceMonitoringModule();
