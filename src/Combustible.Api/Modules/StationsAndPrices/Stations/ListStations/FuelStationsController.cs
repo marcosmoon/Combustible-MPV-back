@@ -1,5 +1,6 @@
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.StationsAndPrices.Stations.RegisterStation;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -8,13 +9,14 @@ namespace Combustible.Api.Modules.StationsAndPrices.Stations.ListStations;
 
 [ApiController]
 [Route("api/fuel-stations")]
-public class FuelStationsController(AppDbContext db) : ControllerBase
+public class FuelStationsController(AppDbContext db, ManualStationService manualStations) : ControllerBase
 {
     private const int MaxPageSize = 100;
 
     [HttpGet]
     public async Task<ActionResult<PagedResponse<FuelStationResponse>>> List(
         string? search,
+        bool withoutZone = false,
         int page = 1,
         int pageSize = 20,
         CancellationToken cancellationToken = default)
@@ -25,6 +27,11 @@ public class FuelStationsController(AppDbContext db) : ControllerBase
             stations = stations.Where(s => s.Name.Contains(term) || s.CreId!.Contains(term) || s.PlaceId == term);
         }
 
+        if (withoutZone)
+        {
+            stations = stations.Where(s => s.StateId == null);
+        }
+
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
         var total = await stations.CountAsync(cancellationToken);
@@ -32,8 +39,27 @@ public class FuelStationsController(AppDbContext db) : ControllerBase
             .OrderBy(s => s.Name).ThenBy(s => s.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(FuelStationResponse.Projection)
+            .ToResponse(db)
             .ToListAsync(cancellationToken);
         return new PagedResponse<FuelStationResponse>(items, page, pageSize, total);
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<FuelStationResponse>> CreateManual(
+        ManualStationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await manualStations.CreateAsync(request, cancellationToken);
+        if (outcome.Errors is { } errors)
+        {
+            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            });
+        }
+
+        var station = outcome.Station!;
+        return Created($"/api/fuel-stations/{station.Id}", station);
     }
 }

@@ -1,5 +1,3 @@
-using System.Linq.Expressions;
-
 namespace Combustible.Api.Modules.StationsAndPrices.Stations;
 
 public record FuelStationResponse(
@@ -9,8 +7,9 @@ public record FuelStationResponse(
     string Name,
     decimal? Latitude,
     decimal? Longitude,
-    FuelStationOrigin Origin)
-{
-    public static readonly Expression<Func<FuelStation, FuelStationResponse>> Projection = s =>
-        new FuelStationResponse(s.Id, s.PlaceId, s.CreId, s.Name, s.Latitude, s.Longitude, s.Origin);
-}
+    Guid? StateId,
+    string? StateName,
+    Guid? MunicipalityId,
+    string? MunicipalityName,
+    string? ZoneName,
+    FuelStationOrigin Origin);

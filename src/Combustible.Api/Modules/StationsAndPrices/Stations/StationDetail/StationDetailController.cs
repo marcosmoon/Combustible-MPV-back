@@ -15,7 +15,7 @@ public class StationDetailController(AppDbContext db) : ControllerBase
         var station = await db.Set<FuelStation>()
             .AsNoTracking()
             .Where(s => s.Id == id)
-            .Select(FuelStationResponse.Projection)
+            .ToResponse(db)
             .FirstOrDefaultAsync(cancellationToken);
         return station is null
             ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Estación no encontrada", detail: $"No existe la estación '{id}'.")
