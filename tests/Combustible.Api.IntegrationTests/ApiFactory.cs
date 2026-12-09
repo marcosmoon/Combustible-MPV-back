@@ -3,6 +3,7 @@ using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
@@ -55,7 +56,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.InitializeAsync()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(ConnectionString).Options;
-        await using var db = new AppDbContext(options);
+        await using var db = new AppDbContext(options, new CompanyScope());
         await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
     }
@@ -64,6 +65,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<Vehicle>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
         await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
         await db.Set<ReferencePrice>().ExecuteDeleteAsync();

@@ -39,7 +39,15 @@ public class CurrentCompany(AppDbContext db, IHttpContextAccessor httpContextAcc
 {
     public const string HeaderName = "X-Company-Id";
 
+    private CurrentCompanyResolution? resolution;
+
     public async Task<CurrentCompanyResolution> ResolveAsync(CancellationToken cancellationToken)
+    {
+        resolution ??= await ResolveCoreAsync(cancellationToken);
+        return resolution;
+    }
+
+    private async Task<CurrentCompanyResolution> ResolveCoreAsync(CancellationToken cancellationToken)
     {
         var httpContext = httpContextAccessor.HttpContext;
         var user = httpContext?.User;

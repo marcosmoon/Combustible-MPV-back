@@ -1,5 +1,6 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
+using Combustible.Api.Common.Results;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;

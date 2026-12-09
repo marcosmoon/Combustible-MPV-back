@@ -31,6 +31,7 @@ public static class AuthenticationSetup
 
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
         services.AddScoped<CurrentCompany>();
+        services.AddScoped<CompanyScope>();
         return services;
     }
 }

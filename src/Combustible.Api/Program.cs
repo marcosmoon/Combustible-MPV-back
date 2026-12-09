@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess;
+using Combustible.Api.Modules.Fleet;
 using Combustible.Api.Modules.SourceMonitoring;
 using Combustible.Api.Modules.StationsAndPrices;
 using Combustible.Api.Modules.VehicleReference;
@@ -13,7 +14,7 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(o => o.Filters.Add<CompanyScopeFilter>())
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpContextAccessor();
@@ -24,6 +25,7 @@ builder.Services.AddHealthChecks();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddClientsAndAccessModule();
 builder.Services.AddVehicleReferenceModule();
+builder.Services.AddFleetModule();
 builder.Services.AddStationsAndPricesModule();
 builder.Services.AddSourceMonitoringModule();
 

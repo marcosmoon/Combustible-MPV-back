@@ -1,3 +1,4 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.StationsAndPrices.States;
 
@@ -13,7 +14,7 @@ public class StateSeedTests
     private static List<(Guid Id, string CveEnt, string Name)> LoadSeed()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer("Server=unused").Options;
-        using var context = new AppDbContext(options);
+        using var context = new AppDbContext(options, new CompanyScope());
 
         return context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(State))!.GetSeedData()
             .Select(row => (Id: (Guid)row["Id"]!, CveEnt: (string)row["CveEnt"]!, Name: (string)row["Name"]!))

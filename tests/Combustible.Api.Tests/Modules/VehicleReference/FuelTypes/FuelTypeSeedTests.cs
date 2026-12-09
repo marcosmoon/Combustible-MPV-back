@@ -1,3 +1,4 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 
@@ -14,7 +15,7 @@ public class FuelTypeSeedTests
     public void Model_SeedsExactlyThreeFuelTypesWithCneCodes()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer("Server=unused").Options;
-        using var context = new AppDbContext(options);
+        using var context = new AppDbContext(options, new CompanyScope());
 
         var seed = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(FuelType))!.GetSeedData()
             .Select(row => (Id: (Guid)row["Id"]!, Name: (string)row["Name"]!, CneCode: (string)row["CneCode"]!))

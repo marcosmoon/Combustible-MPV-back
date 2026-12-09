@@ -1,5 +1,7 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
+using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
@@ -13,8 +15,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Data;
 
-public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope companyScope) : DbContext(options)
 {
+    public Guid? CurrentCompanyId => companyScope.CompanyId;
+
     public DbSet<Client> Clients => Set<Client>();
 
     public DbSet<ClientSettings> ClientSettings => Set<ClientSettings>();
@@ -47,8 +51,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<VehicleReferenceData> VehicleReferenceData => Set<VehicleReferenceData>();
 
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        modelBuilder.Entity<Vehicle>().HasQueryFilter(v => v.CompanyId == CurrentCompanyId);
     }
 }

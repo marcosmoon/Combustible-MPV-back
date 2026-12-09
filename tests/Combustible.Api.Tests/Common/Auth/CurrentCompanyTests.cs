@@ -53,7 +53,7 @@ public class CurrentCompanyTests
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlServer("Server=.;Database=NeverOpened")
             .Options;
-        using var db = new AppDbContext(options);
+        using var db = new AppDbContext(options, new CompanyScope());
 
         var claims = role is null ? [] : new[] { new Claim(ClaimTypes.Role, role) };
         var httpContext = new DefaultHttpContext

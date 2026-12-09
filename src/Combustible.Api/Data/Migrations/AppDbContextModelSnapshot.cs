@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209164836_AddCompanyUsers";
+    public override string LastMigrationId => "20261209182830_AddVehicles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -144,6 +144,76 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("CompanyUsers");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("CombinedKmPerLiter")
+                    .HasPrecision(6, 2)
+                    .HasColumnType("decimal(6,2)");
+
+                b.Property<bool>("CombinedKmPerLiterAdjusted")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("FuelTypeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Plate")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<decimal>("TankLiters")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("decimal(7,2)");
+
+                b.Property<bool>("TankLitersAdjusted")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("VehicleModelId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FuelTypeId");
+
+                b.HasIndex("VehicleModelId");
+
+                b.HasIndex("CompanyId", "Plate")
+                    .IsUnique();
+
+                b.ToTable("Vehicles", t =>
+                    {
+                        t.HasCheckConstraint("CK_Vehicles_CombinedKmPerLiter", "[CombinedKmPerLiter] > 0");
+
+                        t.HasCheckConstraint("CK_Vehicles_Plate", "LEN([Plate]) > 0");
+
+                        t.HasCheckConstraint("CK_Vehicles_TankLiters", "[TankLiters] > 0");
+                    });
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.ExternalSources.ExternalDataSource", b =>
@@ -958,6 +1028,27 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("CompanyId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.VehicleReference.FuelTypes.FuelType", null)
+                    .WithMany()
+                    .HasForeignKey("FuelTypeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel", null)
+                    .WithMany()
+                    .HasForeignKey("VehicleModelId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
