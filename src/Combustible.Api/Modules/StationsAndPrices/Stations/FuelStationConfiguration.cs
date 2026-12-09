@@ -32,5 +32,6 @@ public class FuelStationConfiguration : IEntityTypeConfiguration<FuelStation>
 
         builder.HasIndex(s => s.PlaceId).IsUnique().HasFilter("[PlaceId] IS NOT NULL");
         builder.HasIndex(s => s.Name);
+        builder.HasIndex(s => s.CreId);
     }
 }

@@ -26,5 +26,6 @@ public class ReferencePriceConfiguration : IEntityTypeConfiguration<ReferencePri
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(p => new { p.StateId, p.FuelTypeId, p.CutoffDate }).IsUnique();
+        builder.HasIndex(p => p.CutoffDate);
     }
 }

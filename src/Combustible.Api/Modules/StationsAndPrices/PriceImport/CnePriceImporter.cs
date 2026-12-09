@@ -7,109 +7,31 @@ using Combustible.Api.Modules.VehicleReference.FuelTypes;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Combustible.Api.Modules.StationsAndPrices.PriceImport;
 
 /// <summary>
-/// Applies the CNE publications to stations and price history, set-based. The caller owns the transaction,
-/// which must already be open on the shared <see cref="AppDbContext"/>.
+/// Applies the CNE publications to stations and price history. The caller owns the transaction,
+/// which must already be open on the shared <see cref="AppDbContext"/>; the set-based work lives in
+/// the <c>dbo.usp_*</c> stored procedures of the database.
 /// </summary>
 public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider, ReferencePriceCalculator referencePrices)
 {
     public const string AuditUser = "sync:cne";
     public const string OrphanPriceReason = "Precio sin estación";
 
-    private const int CommandTimeoutSeconds = 300;
-
-    private const string CreateStagingSql = """
-        CREATE TABLE #CneStations (
-            PlaceId nvarchar(20) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
-            CreId nvarchar(50) COLLATE DATABASE_DEFAULT NULL,
-            Name nvarchar(300) COLLATE DATABASE_DEFAULT NOT NULL,
-            Latitude decimal(9,6) NULL,
-            Longitude decimal(9,6) NULL);
-        CREATE TABLE #CnePrices (
-            RowNumber int NOT NULL,
-            PlaceId nvarchar(20) COLLATE DATABASE_DEFAULT NOT NULL,
-            FuelTypeId uniqueidentifier NOT NULL,
-            Price decimal(9,3) NOT NULL,
-            PRIMARY KEY (PlaceId, FuelTypeId));
-        """;
-
-    private const string DropStagingSql = "DROP TABLE #CneStations; DROP TABLE #CnePrices;";
-
-    // A station does not move: invalid coordinates in a file keep the last valid ones.
-    private const string UpdateStationsSql = """
-        UPDATE s
-        SET s.Name = t.Name, s.CreId = t.CreId, s.Latitude = COALESCE(t.Latitude, s.Latitude), s.Longitude = COALESCE(t.Longitude, s.Longitude),
-            s.UpdatedAt = @now, s.UpdatedBy = @user, s.LastDataSyncRunId = @runId
-        FROM FuelStations s
-        JOIN #CneStations t ON t.PlaceId = s.PlaceId
-        WHERE EXISTS (SELECT s.Name, s.CreId, s.Latitude, s.Longitude EXCEPT SELECT t.Name, t.CreId, COALESCE(t.Latitude, s.Latitude), COALESCE(t.Longitude, s.Longitude))
-        """;
-
-    private const string InsertStationsSql = """
-        INSERT INTO FuelStations (Id, PlaceId, CreId, Name, Latitude, Longitude, Origin, LastDataSyncRunId, CreatedAt, CreatedBy)
-        SELECT NEWID(), t.PlaceId, t.CreId, t.Name, t.Latitude, t.Longitude, @origin, @runId, @now, @user
-        FROM #CneStations t
-        WHERE NOT EXISTS (SELECT 1 FROM FuelStations s WHERE s.PlaceId = t.PlaceId)
-        """;
-
-    private const string OrphanPricesSql = """
-        SELECT p.RowNumber, p.PlaceId
-        FROM #CnePrices p
-        WHERE NOT EXISTS (SELECT 1 FROM FuelStations s WHERE s.PlaceId = p.PlaceId)
-        ORDER BY p.RowNumber
-        """;
-
-    // Only a price that differs from the latest one of that station and fuel is appended.
-    private const string InsertPricesSql = """
-        INSERT INTO FuelPriceHistory (Id, FuelStationId, FuelTypeId, Price, EffectiveAt, DataSyncRunId)
-        SELECT NEWID(), s.Id, p.FuelTypeId, p.Price, @now, @runId
-        FROM #CnePrices p
-        JOIN FuelStations s ON s.PlaceId = p.PlaceId
-        OUTER APPLY (
-            SELECT TOP (1) h.Price
-            FROM FuelPriceHistory h
-            WHERE h.FuelStationId = s.Id AND h.FuelTypeId = p.FuelTypeId
-            ORDER BY h.EffectiveAt DESC) latest
-        WHERE latest.Price IS NULL OR latest.Price <> p.Price
-        """;
-
-    // The state and municipality come from the INEGI polygons, never from the CNE file.
-    // The spatial index is forced: left to choose, SQL Server scans every polygon and the import times out.
-    private const string LocateStationsSql = """
-        UPDATE s
-        SET s.StateId = located.StateId, s.MunicipalityId = located.MunicipalityId
-        FROM FuelStations s
-        JOIN #CneStations t ON t.PlaceId = s.PlaceId
-        CROSS APPLY (
-            SELECT TOP (1) m.StateId, m.Id AS MunicipalityId
-            FROM GeoMunicipalities m WITH (INDEX(IX_GeoMunicipalities_Polygon))
-            WHERE m.Polygon.STContains(s.Point) = 1
-            ORDER BY m.Id) located
-        WHERE s.StateId IS NULL OR s.StateId <> located.StateId
-            OR s.MunicipalityId IS NULL OR s.MunicipalityId <> located.MunicipalityId
-        """;
-
-    // Coordinates with no INEGI polygon (invalid or outside Mexico) leave the station without a zone.
-    private const string ClearUnlocatableStationsSql = """
-        UPDATE s
-        SET s.StateId = NULL, s.MunicipalityId = NULL
-        FROM FuelStations s
-        JOIN #CneStations t ON t.PlaceId = s.PlaceId
-        WHERE (s.StateId IS NOT NULL OR s.MunicipalityId IS NOT NULL)
-            AND NOT EXISTS (
-                SELECT 1 FROM GeoMunicipalities m WITH (INDEX(IX_GeoMunicipalities_Polygon))
-                WHERE m.Polygon.STContains(s.Point) = 1)
-        """;
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(300);
 
     /// <exception cref="InvalidCneFileException">A file is invalid; nothing was written.</exception>
     public async Task<CneImportResult> ApplyAsync(CneFiles files, Guid dataSyncRunId, CancellationToken cancellationToken)
     {
-        var transaction = db.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("The CNE import requires an open transaction.");
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The CNE import requires an open transaction.");
+        }
+
+        db.Database.SetCommandTimeout(CommandTimeout);
+
         var fuelTypes = await db.Set<FuelType>().AsNoTracking()
             .ToDictionaryAsync(f => f.CneCode, f => f.Id, cancellationToken);
 
@@ -117,82 +39,67 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider, Refere
         var places = CneXmlReader.ReadPlaces(files.Places);
         var prices = CneXmlReader.ReadPrices(files.Prices, fuelTypes.Keys.ToHashSet());
 
-        var connection = (SqlConnection)db.Database.GetDbConnection();
-        var sqlTransaction = (SqlTransaction)transaction.GetDbTransaction();
         var now = timeProvider.GetUtcNow();
+        var stations = ToTable(places.Rows);
+        var priceRows = ToTable(prices.Rows, fuelTypes);
 
-        // Staging statements go without parameters: a parameterized batch would drop its temp tables on exit.
-        await ExecuteAsync(Command(CreateStagingSql));
-        await BulkCopyAsync("#CneStations", ToTable(places.Rows));
-        await BulkCopyAsync("#CnePrices", ToTable(prices.Rows, fuelTypes));
+        var applied = (await db.Database.SqlQuery<CneStationsApplied>(
+            $"""
+            EXEC dbo.usp_ApplyCneStations
+                @Stations = {StationsParameter(stations)},
+                @RunId = {dataSyncRunId},
+                @Now = {now},
+                @User = {AuditUser},
+                @Origin = {nameof(FuelStationOrigin.Cne)}
+            """).ToListAsync(cancellationToken)).Single();
 
-        var updated = await ExecuteAsync(AuditedCommand(UpdateStationsSql));
-        var added = await ExecuteAsync(AuditedCommand(InsertStationsSql));
-        var orphans = await ReadOrphansAsync();
-        var pricesAdded = await ExecuteAsync(AuditedCommand(InsertPricesSql));
-        var located = await ExecuteAsync(Command(LocateStationsSql));
-        var cleared = await ExecuteAsync(Command(ClearUnlocatableStationsSql));
+        // Read after the stations are applied, so a station added by this same file is not an orphan.
+        var knownPlaceIds = (await db.Set<FuelStation>()
+            .Where(s => s.PlaceId != null)
+            .Select(s => s.PlaceId!)
+            .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var orphans = prices.Rows
+            .Where(p => !knownPlaceIds.Contains(p.PlaceId))
+            .OrderBy(p => p.RowNumber);
+
+        var pricesApplied = (await db.Database.SqlQuery<CnePricesApplied>(
+            $"EXEC dbo.usp_ApplyCnePrices @Prices = {PricesParameter(priceRows)}, @RunId = {dataSyncRunId}, @Now = {now}")
+            .ToListAsync(cancellationToken)).Single();
+
+        var located = (await db.Database.SqlQuery<CneStationsLocated>(
+            $"EXEC dbo.usp_LocateCneStations @Stations = {StationsParameter(stations)}")
+            .ToListAsync(cancellationToken)).Single();
+
         await referencePrices.RecalculateAsync(now, cancellationToken);
-        await ExecuteAsync(Command(DropStagingSql));
 
         return new CneImportResult(
             places.Rows.Count,
             prices.Rows.Count,
-            added,
-            updated,
-            pricesAdded,
-            located + cleared,
-            [.. places.Discarded, .. prices.Discarded, .. orphans]);
-
-        SqlCommand Command(string sql) =>
-            new(sql, connection, sqlTransaction) { CommandTimeout = CommandTimeoutSeconds };
-
-        SqlCommand AuditedCommand(string sql)
-        {
-            var command = Command(sql);
-            command.Parameters.Add("@now", SqlDbType.DateTimeOffset).Value = now;
-            command.Parameters.Add("@user", SqlDbType.NVarChar, 100).Value = AuditUser;
-            command.Parameters.Add("@runId", SqlDbType.UniqueIdentifier).Value = dataSyncRunId;
-            command.Parameters.Add("@origin", SqlDbType.NVarChar, 10).Value = nameof(FuelStationOrigin.Cne);
-            return command;
-        }
-
-        async Task<int> ExecuteAsync(SqlCommand command)
-        {
-            await using (command)
-            {
-                return await command.ExecuteNonQueryAsync(cancellationToken);
-            }
-        }
-
-        async Task BulkCopyAsync(string destination, DataTable rows)
-        {
-            using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.Default, sqlTransaction)
-            {
-                DestinationTableName = destination,
-                BulkCopyTimeout = CommandTimeoutSeconds,
-            };
-            foreach (DataColumn column in rows.Columns)
-            {
-                bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
-            }
-
-            await bulkCopy.WriteToServerAsync(rows, cancellationToken);
-        }
-
-        async Task<List<CneDiscardedRow>> ReadOrphansAsync()
-        {
-            await using var command = Command(OrphanPricesSql);
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            var rows = new List<CneDiscardedRow>();
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                rows.Add(new CneDiscardedRow(CneFiles.PricesFileName, reader.GetInt32(0), OrphanPriceReason, $"place_id={reader.GetString(1)}"));
-            }
-
-            return rows;
-        }
+            applied.Added,
+            applied.Updated,
+            pricesApplied.Added,
+            located.Located + located.Cleared,
+            [
+                .. places.Discarded,
+                .. prices.Discarded,
+                .. orphans.Select(o => new CneDiscardedRow(CneFiles.PricesFileName, o.RowNumber, OrphanPriceReason, $"place_id={o.PlaceId}")),
+            ]);
     }
+
+    private static SqlParameter StationsParameter(DataTable stations) =>
+        new("@Stations", SqlDbType.Structured)
+        {
+            TypeName = "dbo.CneStationImport",
+            Value = stations,
+        };
+
+    private static SqlParameter PricesParameter(DataTable prices) =>
+        new("@Prices", SqlDbType.Structured)
+        {
+            TypeName = "dbo.CnePriceImport",
+            Value = prices,
+        };
 
     private static DataTable ToTable(IReadOnlyList<CneStationRow> stations)
     {
@@ -223,5 +130,24 @@ public class CnePriceImporter(AppDbContext db, TimeProvider timeProvider, Refere
         }
 
         return table;
+    }
+
+    public sealed class CneStationsApplied
+    {
+        public int Added { get; set; }
+
+        public int Updated { get; set; }
+    }
+
+    public sealed class CnePricesApplied
+    {
+        public int Added { get; set; }
+    }
+
+    public sealed class CneStationsLocated
+    {
+        public int Located { get; set; }
+
+        public int Cleared { get; set; }
     }
 }
