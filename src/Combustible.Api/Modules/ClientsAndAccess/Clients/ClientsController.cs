@@ -54,6 +54,43 @@ public class ClientsController(ClientService service) : ControllerBase
         };
     }
 
+    [HttpGet("{id:guid}/settings")]
+    public async Task<ActionResult<ClientSettingsResponse>> GetSettings(Guid id, CancellationToken cancellationToken)
+    {
+        var settings = await service.GetSettingsAsync(id, cancellationToken);
+        if (settings is null)
+        {
+            return ClientNotFound(id);
+        }
+
+        return Ok(settings);
+    }
+
+    [HttpPut("{id:guid}/settings")]
+    public async Task<ActionResult<ClientSettingsResponse>> UpdateSettings(
+        Guid id,
+        UpdateClientSettingsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await service.UpdateSettingsAsync(id, request, cancellationToken);
+        return outcome.Status switch
+        {
+            UpdateClientSettingsStatus.Updated => Ok(outcome.Settings),
+            UpdateClientSettingsStatus.NotFound => ClientNotFound(id),
+            UpdateClientSettingsStatus.Invalid => ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            }),
+            _ => throw new InvalidOperationException("Unknown outcome."),
+        };
+    }
+
+    private ObjectResult ClientNotFound(Guid id) => Problem(
+        statusCode: StatusCodes.Status404NotFound,
+        title: "Cliente no encontrado",
+        detail: $"No existe el cliente '{id}'.");
+
     private ObjectResult DirectoryUnavailable() => Problem(
         statusCode: StatusCodes.Status503ServiceUnavailable,
         title: "Corporativa no disponible",

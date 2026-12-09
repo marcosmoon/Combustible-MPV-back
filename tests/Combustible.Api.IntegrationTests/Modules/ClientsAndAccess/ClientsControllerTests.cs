@@ -148,6 +148,196 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.All(list!, c => Assert.NotEqual(default, c.ActivatedAt));
     }
 
+    [Fact]
+    public async Task GetSettings_ReturnsTheClientAndItsParameters()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var settings = await client.GetFromJsonAsync<ClientSettingsResponse>($"/api/clients/{created.Id}/settings", Json);
+
+        Assert.Equal(created.Id, settings!.ClientId);
+        Assert.Equal("Empresa A", settings.ClientName);
+        Assert.Equal(20m, settings.PerformanceTolerancePercent);
+        Assert.Equal(5m, settings.PriceTolerancePercent);
+        Assert.Equal(120m, settings.DefaultKmPerDay);
+        Assert.Null(settings.UpdatedAt);
+        Assert.Null(settings.UpdatedBy);
+    }
+
+    [Fact]
+    public async Task GetSettings_ForAnUnknownClient_ReturnsNotFound()
+    {
+        var response = await factory.CreateClient().GetAsync($"/api/clients/{Guid.NewGuid()}/settings");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_SavesTheNewValuesAndTheAudit()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 12.5m, priceTolerancePercent = 8m, defaultKmPerDay = 90m });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(12.5m, updated.PerformanceTolerancePercent);
+        Assert.Equal(8m, updated.PriceTolerancePercent);
+        Assert.Equal(90m, updated.DefaultKmPerDay);
+        Assert.Equal("sin-autenticar", updated.UpdatedBy);
+        Assert.NotNull(updated.UpdatedAt);
+
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal(12.5m, saved.PerformanceTolerancePercent);
+        Assert.Equal(8m, saved.PriceTolerancePercent);
+        Assert.Equal(90m, saved.DefaultKmPerDay);
+        Assert.Equal("sin-autenticar", saved.UpdatedBy);
+        Assert.NotNull(saved.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_AcceptsTheBoundaries()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 0m, priceTolerancePercent = 100m, defaultKmPerDay = 0.01m });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(0m, updated.PerformanceTolerancePercent);
+        Assert.Equal(100m, updated.PriceTolerancePercent);
+        Assert.Equal(0.01m, updated.DefaultKmPerDay);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_WithValuesOutOfRange_ReturnsFieldErrorsAndKeepsThePreviousValues()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = -1m, priceTolerancePercent = 101m, defaultKmPerDay = 0m });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Equal(
+            "La tolerancia de rendimiento debe estar entre 0 y 100.",
+            Assert.Single(problem!.Errors["performanceTolerancePercent"]));
+        Assert.Equal(
+            "La tolerancia de precio debe estar entre 0 y 100.",
+            Assert.Single(problem.Errors["priceTolerancePercent"]));
+        Assert.Contains("mayores que cero", Assert.Single(problem.Errors["defaultKmPerDay"]));
+
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal(20m, saved.PerformanceTolerancePercent);
+        Assert.Equal(5m, saved.PriceTolerancePercent);
+        Assert.Equal(120m, saved.DefaultKmPerDay);
+        Assert.Null(saved.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_WithoutValues_ReturnsAFieldErrorForEachParameter()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync($"/api/clients/{created.Id}/settings", new { });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Equal("Captura la tolerancia de rendimiento.", Assert.Single(problem!.Errors["performanceTolerancePercent"]));
+        Assert.Equal("Captura la tolerancia de precio.", Assert.Single(problem.Errors["priceTolerancePercent"]));
+        Assert.Equal("Captura los km por día por defecto.", Assert.Single(problem.Errors["defaultKmPerDay"]));
+    }
+
+    [Fact]
+    public async Task UpdateSettings_ForAnUnknownClient_ReturnsNotFound()
+    {
+        var response = await factory.CreateClient().PutAsJsonAsync(
+            $"/api/clients/{Guid.NewGuid()}/settings",
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 100m });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_RoundsTheValuesToTheStoredPrecision()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 12.345m, priceTolerancePercent = 99.994m, defaultKmPerDay = 90.005m });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(12.35m, updated.PerformanceTolerancePercent);
+        Assert.Equal(99.99m, updated.PriceTolerancePercent);
+        Assert.Equal(90.01m, updated.DefaultKmPerDay);
+
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal(12.35m, saved.PerformanceTolerancePercent);
+        Assert.Equal(99.99m, saved.PriceTolerancePercent);
+        Assert.Equal(90.01m, saved.DefaultKmPerDay);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_WithKilometersThatRoundToZero_ReturnsAFieldError()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 0.004m });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Contains("mayores que cero", Assert.Single(problem!.Errors["defaultKmPerDay"]));
+
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal(120m, saved.DefaultKmPerDay);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_WithKilometersAboveTheStoredMaximum_ReturnsAFieldError()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 1_000_000m });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Contains("999,999.99", Assert.Single(problem!.Errors["defaultKmPerDay"]));
+    }
+
+    private static async Task<ClientResponse> ActivateAsync(HttpClient client, string externalId)
+    {
+        var response = await client.PostAsJsonAsync("/api/clients", new { externalId });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ClientResponse>(Json))!;
+    }
+
     private async Task<T> QueryAsync<T>(Func<AppDbContext, Task<T>> query)
     {
         await using var scope = factory.Services.CreateAsyncScope();

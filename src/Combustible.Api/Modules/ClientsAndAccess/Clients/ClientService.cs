@@ -98,4 +98,108 @@ public class ClientService(
 
         return ActivateClientOutcome.Created(new ClientResponse(client.Id, client.ExternalId, client.Name, client.ActivatedAt));
     }
+
+    public async Task<ClientSettingsResponse?> GetSettingsAsync(Guid clientId, CancellationToken cancellationToken) =>
+        await db.Set<ClientSettings>()
+            .AsNoTracking()
+            .Where(settings => settings.CompanyId == clientId)
+            .Join(
+                db.Set<Client>(),
+                settings => settings.CompanyId,
+                client => client.Id,
+                (settings, client) => new ClientSettingsResponse(
+                    client.Id,
+                    client.Name,
+                    settings.PerformanceTolerancePercent,
+                    settings.PriceTolerancePercent,
+                    settings.DefaultKmPerDay,
+                    settings.UpdatedAt,
+                    settings.UpdatedBy))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<UpdateClientSettingsOutcome> UpdateSettingsAsync(
+        Guid clientId,
+        UpdateClientSettingsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var client = await db.Set<Client>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(c => c.Id == clientId, cancellationToken);
+        if (client is null)
+        {
+            return UpdateClientSettingsOutcome.NotFound();
+        }
+
+        var errors = ValidateSettings(request);
+        if (errors.Count > 0)
+        {
+            return UpdateClientSettingsOutcome.Invalid(errors);
+        }
+
+        var settings = await db.Set<ClientSettings>()
+            .SingleOrDefaultAsync(s => s.CompanyId == clientId, cancellationToken);
+        if (settings is null)
+        {
+            return UpdateClientSettingsOutcome.NotFound();
+        }
+
+        settings.PerformanceTolerancePercent = RoundToStoredPrecision(request.PerformanceTolerancePercent!.Value);
+        settings.PriceTolerancePercent = RoundToStoredPrecision(request.PriceTolerancePercent!.Value);
+        settings.DefaultKmPerDay = RoundToStoredPrecision(request.DefaultKmPerDay!.Value);
+        settings.UpdatedAt = timeProvider.GetUtcNow();
+        settings.UpdatedBy = currentUser.Name;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return UpdateClientSettingsOutcome.Updated(ToSettingsResponse(client, settings));
+    }
+
+    private static ClientSettingsResponse ToSettingsResponse(Client client, ClientSettings settings) =>
+        new(
+            client.Id,
+            client.Name,
+            settings.PerformanceTolerancePercent,
+            settings.PriceTolerancePercent,
+            settings.DefaultKmPerDay,
+            settings.UpdatedAt,
+            settings.UpdatedBy);
+
+    private static Dictionary<string, string[]> ValidateSettings(UpdateClientSettingsRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+        CheckTolerance(errors, "performanceTolerancePercent", request.PerformanceTolerancePercent, "rendimiento");
+        CheckTolerance(errors, "priceTolerancePercent", request.PriceTolerancePercent, "precio");
+        if (request.DefaultKmPerDay is not decimal kmPerDay)
+        {
+            errors["defaultKmPerDay"] = ["Captura los km por día por defecto."];
+        }
+        else if (RoundToStoredPrecision(kmPerDay) <= 0)
+        {
+            errors["defaultKmPerDay"] = ["Los km por día por defecto deben ser mayores que cero."];
+        }
+        else if (RoundToStoredPrecision(kmPerDay) > ClientSettingsDefaults.MaxKmPerDay)
+        {
+            errors["defaultKmPerDay"] = ["Los km por día por defecto no pueden ser mayores que 999,999.99."];
+        }
+
+        return errors;
+    }
+
+    private static void CheckTolerance(
+        Dictionary<string, string[]> errors,
+        string field,
+        decimal? value,
+        string label)
+    {
+        if (value is not decimal tolerance)
+        {
+            errors[field] = [$"Captura la tolerancia de {label}."];
+        }
+        else if (RoundToStoredPrecision(tolerance) is < 0 or > 100)
+        {
+            errors[field] = [$"La tolerancia de {label} debe estar entre 0 y 100."];
+        }
+    }
+
+    private static decimal RoundToStoredPrecision(decimal value) =>
+        Math.Round(value, decimals: 2, MidpointRounding.AwayFromZero);
 }
