@@ -105,7 +105,7 @@ public class ManualStationTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(FuelStationOrigin.Manual, station.Origin);
 
         var saved = await QueryAsync(db => db.Set<FuelStation>().AsNoTracking().SingleAsync(s => s.Id == station.Id));
-        Assert.Equal("sin-autenticar", saved.CreatedBy);
+        Assert.Equal("test-superadmin", saved.CreatedBy);
         Assert.Equal(0, await QueryAsync(db => db.Set<FuelPrice>().CountAsync(p => p.FuelStationId == station.Id)));
 
         var listed = await client.GetFromJsonAsync<PagedResponse<FuelStationResponse>>("/api/fuel-stations?search=MANUAL", Json);

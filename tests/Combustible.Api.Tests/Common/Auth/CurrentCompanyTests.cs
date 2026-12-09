@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 
@@ -29,15 +31,35 @@ public class CurrentCompanyTests
         Assert.Equal(CurrentCompanyStatus.Malformed, resolution.Status);
     }
 
-    private static Task<CurrentCompanyResolution> ResolveAsync(string? header)
+    [Fact]
+    public async Task ResolveAsync_ForAUserWithoutAFuelRole_ReturnsNotLinked()
     {
-        // The connection is never opened: Missing and Malformed return before touching the database.
+        var resolution = await ResolveAsync(Guid.NewGuid().ToString(), role: null);
+
+        Assert.Equal(CurrentCompanyStatus.NotLinked, resolution.Status);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_ForADispatcherWithoutSubject_ReturnsNotLinked()
+    {
+        var resolution = await ResolveAsync(Guid.NewGuid().ToString(), Roles.Dispatcher);
+
+        Assert.Equal(CurrentCompanyStatus.NotLinked, resolution.Status);
+    }
+
+    private static Task<CurrentCompanyResolution> ResolveAsync(string? header, string? role = Roles.Superadmin)
+    {
+        // The connection is never opened: these cases return before touching the database.
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlServer("Server=.;Database=NeverOpened")
             .Options;
         using var db = new AppDbContext(options);
 
-        var httpContext = new DefaultHttpContext();
+        var claims = role is null ? [] : new[] { new Claim(ClaimTypes.Role, role) };
+        var httpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")),
+        };
         if (header is not null)
         {
             httpContext.Request.Headers[CurrentCompany.HeaderName] = header;

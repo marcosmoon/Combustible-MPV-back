@@ -1,4 +1,5 @@
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
@@ -17,6 +18,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Client> Clients => Set<Client>();
 
     public DbSet<ClientSettings> ClientSettings => Set<ClientSettings>();
+
+    public DbSet<CompanyUser> CompanyUsers => Set<CompanyUser>();
 
     public DbSet<FuelType> FuelTypes => Set<FuelType>();
 

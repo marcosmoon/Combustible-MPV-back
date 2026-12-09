@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209002011_AddSearchIndexes";
+    public override string LastMigrationId => "20261209164836_AddCompanyUsers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -100,6 +100,50 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_ClientSettings_PriceTolerancePercent", "[PriceTolerancePercent] >= 0 AND [PriceTolerancePercent] <= 100");
                     });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.CompanyUsers.CompanyUser", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("ExternalUserId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CompanyId");
+
+                b.HasIndex("Email")
+                    .IsUnique();
+
+                b.HasIndex("ExternalUserId")
+                    .IsUnique();
+
+                b.ToTable("CompanyUsers");
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.ExternalSources.ExternalDataSource", b =>
@@ -904,6 +948,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
                     .WithOne()
                     .HasForeignKey("Combustible.Api.Modules.ClientsAndAccess.Clients.ClientSettings", "CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.CompanyUsers.CompanyUser", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

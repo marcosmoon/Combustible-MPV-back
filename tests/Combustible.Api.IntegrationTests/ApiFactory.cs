@@ -1,5 +1,7 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
@@ -8,6 +10,7 @@ using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -28,6 +31,26 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public FakeCneFileSource CneSource { get; } = new();
 
     public FakeCorporateDirectory CorporateDirectory { get; } = new();
+
+    public FakeIdentityProviderAdmin IdentityProvider { get; } = new();
+
+    /// <summary>A client without credentials (no test user headers).</summary>
+    public HttpClient CreateAnonymousClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Remove(TestAuthHandler.RolesHeader);
+        client.DefaultRequestHeaders.Remove(TestAuthHandler.SubjectHeader);
+        return client;
+    }
+
+    /// <summary>A client signed in as a dispatcher with the given token <c>sub</c>.</summary>
+    public HttpClient CreateDispatcherClient(string subject)
+    {
+        var client = CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add(TestAuthHandler.RolesHeader, Roles.Dispatcher);
+        client.DefaultRequestHeaders.Add(TestAuthHandler.SubjectHeader, subject);
+        return client;
+    }
 
     async Task IAsyncLifetime.InitializeAsync()
     {
@@ -58,10 +81,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<CompanyUser>().ExecuteDeleteAsync();
         await db.Set<ClientSettings>().ExecuteDeleteAsync();
         await db.Set<Client>().ExecuteDeleteAsync();
         CorporateDirectory.Companies.Clear();
         CorporateDirectory.Unavailable = false;
+        IdentityProvider.Reset();
+    }
+
+    /// <summary>By default every client is signed in as a superadmin.</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Add(TestAuthHandler.RolesHeader, Roles.Superadmin);
+        client.DefaultRequestHeaders.Add(TestAuthHandler.SubjectHeader, "test-superadmin");
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -80,6 +113,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<ICneFileSource>(CneSource);
             services.RemoveAll<ICorporateDirectory>();
             services.AddSingleton<ICorporateDirectory>(CorporateDirectory);
+            services.RemoveAll<IIdentityProviderAdmin>();
+            services.AddSingleton<IIdentityProviderAdmin>(IdentityProvider);
+            services.AddAuthentication(TestAuthHandler.SchemeName)
+                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
         });
     }
 
