@@ -216,6 +216,42 @@ public class VehiclesTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SetStatus_DeactivatesAndReactivatesTheVehicle()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+
+        var deactivated = await SendAsync(superadmin, HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false });
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        Assert.False((await ReadAsync<VehicleResponse>(deactivated)).Active);
+
+        var list = await ReadAsync<PagedResponse<VehicleResponse>>(await SendAsync(superadmin, HttpMethod.Get, "/api/vehicles", companyA.Id));
+        Assert.False(Assert.Single(list.Items).Active);
+
+        var reactivated = await SendAsync(superadmin, HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = true });
+        Assert.True((await ReadAsync<VehicleResponse>(reactivated)).Active);
+    }
+
+    [Fact]
+    public async Task SetStatus_OfAnotherCompany_ReturnsNotFound()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+
+        var response = await SendAsync(superadmin, HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyB.Id, new { active = false });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SetStatus_WithoutTheActiveFlag_ReturnsFieldError()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+
+        var response = await SendAsync(superadmin, HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { });
+
+        Assert.Contains("active", (await ErrorsAsync(response)).Keys);
+    }
+
+    [Fact]
     public async Task Specs_ReturnsTheEffectiveValuesOfTheCompanyVehicle()
     {
         var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "SPEC-01"));
