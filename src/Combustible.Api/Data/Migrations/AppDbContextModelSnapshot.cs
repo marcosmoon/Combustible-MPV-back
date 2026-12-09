@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209182830_AddVehicles";
+    public override string LastMigrationId => "20261209195927_AddDrivers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -144,6 +144,56 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("CompanyUsers");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Drivers.Driver", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CorporateUserId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid?>("VehicleId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VehicleId");
+
+                b.HasIndex("CompanyId", "CorporateUserId")
+                    .IsUnique();
+
+                b.ToTable("Drivers");
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", b =>
@@ -1029,6 +1079,20 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("CompanyId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Drivers.Driver", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", null)
+                    .WithMany()
+                    .HasForeignKey("VehicleId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", b =>

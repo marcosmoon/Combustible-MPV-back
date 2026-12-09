@@ -10,7 +10,8 @@ namespace Combustible.Api.Modules.Fleet.Vehicles;
 [ApiController]
 [Route("api/vehicles")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class VehiclesController(CurrentCompany currentCompany, VehicleService service) : ControllerBase
+public class VehiclesController(CurrentCompany currentCompany, VehicleService service)
+    : CompanyScopedControllerBase(currentCompany, "sus vehículos")
 {
     [HttpGet]
     public async Task<ActionResult<PagedResponse<VehicleResponse>>> List(
@@ -57,37 +58,6 @@ public class VehiclesController(CurrentCompany currentCompany, VehicleService se
         }
 
         return ToActionResult(await service.UpdateSpecsAsync(id, request, cancellationToken));
-    }
-
-    private async Task<(Guid CompanyId, ObjectResult? Problem)> ResolveCompanyAsync(CancellationToken cancellationToken)
-    {
-        var resolution = await currentCompany.ResolveAsync(cancellationToken);
-        if (resolution.Status == CurrentCompanyStatus.Resolved)
-        {
-            return (resolution.CompanyId, null);
-        }
-
-        var problem = resolution.Status switch
-        {
-            CurrentCompanyStatus.Missing => Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Empresa no seleccionada",
-                detail: "Selecciona una empresa para administrar sus vehículos."),
-            CurrentCompanyStatus.Malformed => Problem(
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Empresa inválida",
-                detail: $"El encabezado {CurrentCompany.HeaderName} no es un identificador válido."),
-            CurrentCompanyStatus.NotFound => Problem(
-                statusCode: StatusCodes.Status404NotFound,
-                title: "Cliente no encontrado",
-                detail: "La empresa seleccionada no está activada."),
-            CurrentCompanyStatus.NotLinked => Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Usuario sin empresa",
-                detail: "Tu usuario no está ligado a una empresa activada."),
-            _ => throw new InvalidOperationException("Unknown company resolution."),
-        };
-        return (default, problem);
     }
 
     private ActionResult<VehicleResponse> ToActionResult(Outcome<VehicleResponse> outcome) =>

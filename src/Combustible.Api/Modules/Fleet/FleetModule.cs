@@ -1,3 +1,4 @@
+using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
 
 namespace Combustible.Api.Modules.Fleet;
@@ -8,6 +9,8 @@ public static class FleetModule
     {
         services.AddScoped<VehicleService>();
         services.AddScoped<VehicleSpecsService>();
+        services.AddScoped<DriverService>();
+        services.AddScoped<DriverLookup>();
         return services;
     }
 }
