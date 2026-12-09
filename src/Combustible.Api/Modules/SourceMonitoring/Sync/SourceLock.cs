@@ -1,5 +1,8 @@
+using System.Data;
+
 using Combustible.Api.Data;
 
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.SourceMonitoring.Sync;
@@ -12,13 +15,10 @@ public static class SourceLock
     /// <summary>Takes the lock for the current transaction without waiting.</summary>
     public static async Task<bool> TryAcquireAsync(AppDbContext db, string resource, CancellationToken cancellationToken)
     {
-        var results = await db.Database
-            .SqlQuery<int>($"""
-                DECLARE @result int;
-                EXEC @result = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
-                SELECT @result AS Value
-                """)
-            .ToListAsync(cancellationToken);
-        return results.Single() >= 0;
+        var result = new SqlParameter("@result", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        await db.Database.ExecuteSqlAsync(
+            $"EXEC {result} = sys.sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0",
+            cancellationToken);
+        return (int)result.Value >= 0;
     }
 }
