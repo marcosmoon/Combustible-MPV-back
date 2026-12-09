@@ -28,4 +28,7 @@ public static class ClientSettingsDefaults
     public const decimal PriceTolerancePercent = 5m;
 
     public const decimal DefaultKmPerDay = 120m;
+
+    /// <summary>Largest value the decimal(8,2) column can store.</summary>
+    public const decimal MaxKmPerDay = 999_999.99m;
 }

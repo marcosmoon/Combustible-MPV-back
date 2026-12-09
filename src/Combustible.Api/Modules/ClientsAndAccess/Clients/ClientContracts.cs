@@ -6,6 +6,20 @@ public record AvailableCompanyResponse(string ExternalId, string Name, string? R
 
 public record ActivateClientRequest(string? ExternalId);
 
+public record ClientSettingsResponse(
+    Guid ClientId,
+    string ClientName,
+    decimal PerformanceTolerancePercent,
+    decimal PriceTolerancePercent,
+    decimal DefaultKmPerDay,
+    DateTimeOffset? UpdatedAt,
+    string? UpdatedBy);
+
+public record UpdateClientSettingsRequest(
+    decimal? PerformanceTolerancePercent,
+    decimal? PriceTolerancePercent,
+    decimal? DefaultKmPerDay);
+
 public enum ActivateClientStatus
 {
     Created,
@@ -24,4 +38,23 @@ public sealed record ActivateClientOutcome(
     public static ActivateClientOutcome Invalid(IReadOnlyDictionary<string, string[]> errors) => new(ActivateClientStatus.Invalid, Errors: errors);
 
     public static ActivateClientOutcome Conflict(string message) => new(ActivateClientStatus.Conflict, Message: message);
+}
+
+public enum UpdateClientSettingsStatus
+{
+    Updated,
+    Invalid,
+    NotFound,
+}
+
+public sealed record UpdateClientSettingsOutcome(
+    UpdateClientSettingsStatus Status,
+    ClientSettingsResponse? Settings = null,
+    IReadOnlyDictionary<string, string[]>? Errors = null)
+{
+    public static UpdateClientSettingsOutcome Updated(ClientSettingsResponse settings) => new(UpdateClientSettingsStatus.Updated, settings);
+
+    public static UpdateClientSettingsOutcome Invalid(IReadOnlyDictionary<string, string[]> errors) => new(UpdateClientSettingsStatus.Invalid, Errors: errors);
+
+    public static UpdateClientSettingsOutcome NotFound() => new(UpdateClientSettingsStatus.NotFound);
 }
