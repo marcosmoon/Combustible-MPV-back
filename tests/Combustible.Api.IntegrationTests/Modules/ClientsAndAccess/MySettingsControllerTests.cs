@@ -1,0 +1,131 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+
+namespace Combustible.Api.IntegrationTests.Modules.ClientsAndAccess;
+
+[Collection(IntegrationCollection.Name)]
+public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public Task InitializeAsync() => factory.ResetClientDataAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Get_ReturnsTheSettingsOfTheSelectedCompanyOnly()
+    {
+        var client = factory.CreateClient();
+        var companyA = await ActivateAsync(client, "empresa-a", "Empresa A", performance: 8m, price: 4m, km: 150m);
+        var companyB = await ActivateAsync(client, "empresa-b", "Empresa B", performance: 30m, price: 9m, km: 90m);
+
+        var responseA = await GetAsync(client, companyA.Id);
+        var responseB = await GetAsync(client, companyB.Id);
+
+        Assert.Equal(HttpStatusCode.OK, responseA.StatusCode);
+        var settingsA = (await responseA.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(companyA.Id, settingsA.ClientId);
+        Assert.Equal("Empresa A", settingsA.ClientName);
+        Assert.Equal(8m, settingsA.PerformanceTolerancePercent);
+        Assert.Equal(4m, settingsA.PriceTolerancePercent);
+        Assert.Equal(150m, settingsA.DefaultKmPerDay);
+
+        Assert.Equal(HttpStatusCode.OK, responseB.StatusCode);
+        var settingsB = (await responseB.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(companyB.Id, settingsB.ClientId);
+        Assert.Equal("Empresa B", settingsB.ClientName);
+        Assert.Equal(30m, settingsB.PerformanceTolerancePercent);
+        Assert.Equal(9m, settingsB.PriceTolerancePercent);
+        Assert.Equal(90m, settingsB.DefaultKmPerDay);
+    }
+
+    [Fact]
+    public async Task Get_WithoutTheCompanyHeader_ReturnsForbidden()
+    {
+        var response = await factory.CreateClient().GetAsync("/api/my/settings");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>(Json);
+        Assert.Equal("Selecciona una empresa para consultar sus parámetros.", problem!.Detail);
+    }
+
+    [Fact]
+    public async Task Get_WithAMalformedCompanyHeader_ReturnsBadRequest()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/my/settings");
+        request.Headers.Add("X-Company-Id", "no-es-un-guid");
+        var response = await factory.CreateClient().SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>(Json);
+        Assert.Contains("X-Company-Id", problem!.Detail);
+    }
+
+    [Fact]
+    public async Task Get_WithAnUnknownCompany_ReturnsNotFound()
+    {
+        var response = await GetAsync(factory.CreateClient(), Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>(Json);
+        Assert.Equal("La empresa seleccionada no está activada.", problem!.Detail);
+    }
+
+    [Fact]
+    public async Task Get_ReflectsTheUpdatedParameters()
+    {
+        var client = factory.CreateClient();
+        var company = await ActivateAsync(client, "empresa-a", "Empresa A", performance: 20m, price: 5m, km: 120m);
+
+        var update = await client.PutAsJsonAsync(
+            $"/api/clients/{company.Id}/settings",
+            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m });
+        update.EnsureSuccessStatusCode();
+
+        var response = await GetAsync(client, company.Id);
+        var settings = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+
+        Assert.Equal(12m, settings.PerformanceTolerancePercent);
+        Assert.Equal(7m, settings.PriceTolerancePercent);
+        Assert.Equal(100m, settings.DefaultKmPerDay);
+    }
+
+    private static async Task<HttpResponseMessage> GetAsync(HttpClient client, Guid companyId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/my/settings");
+        request.Headers.Add("X-Company-Id", companyId.ToString());
+        return await client.SendAsync(request);
+    }
+
+    private async Task<ClientResponse> ActivateAsync(
+        HttpClient client,
+        string externalId,
+        string name,
+        decimal performance,
+        decimal price,
+        decimal km)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany(externalId, name));
+        var response = await client.PostAsJsonAsync("/api/clients", new { externalId });
+        response.EnsureSuccessStatusCode();
+        var created = (await response.Content.ReadFromJsonAsync<ClientResponse>(Json))!;
+
+        var update = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new
+            {
+                performanceTolerancePercent = performance,
+                priceTolerancePercent = price,
+                defaultKmPerDay = km,
+            });
+        update.EnsureSuccessStatusCode();
+
+        return created;
+    }
+
+    private sealed record ProblemDetailsResponse(string? Detail);
+}
