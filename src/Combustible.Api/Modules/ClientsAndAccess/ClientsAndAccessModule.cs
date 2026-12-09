@@ -1,4 +1,5 @@
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,10 @@ public static class ClientsAndAccessModule
                 ? ActivatorUtilities.CreateInstance<ConfiguredCorporateDirectory>(provider)
                 : ActivatorUtilities.CreateInstance<TarjetasCorporateDirectory>(provider));
         services.AddScoped<ClientService>();
+        services.AddOptions<KeycloakAdminOptions>().BindConfiguration(KeycloakAdminOptions.SectionName);
+        // No retries: creating a user is not idempotent.
+        services.AddHttpClient<IIdentityProviderAdmin, KeycloakAdminClient>(http => http.Timeout = TimeSpan.FromSeconds(30));
+        services.AddScoped<CompanyUserService>();
         return services;
     }
 }

@@ -1,12 +1,14 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Combustible.Api.Modules.ClientsAndAccess.MySettings;
 
 [ApiController]
 [Route("api/my/settings")]
+[Authorize(Policy = Policies.CompanyScoped)]
 public class MySettingsController(CurrentCompany currentCompany, ClientService service) : ControllerBase
 {
     [HttpGet]
@@ -30,6 +32,11 @@ public class MySettingsController(CurrentCompany currentCompany, ClientService s
                     statusCode: StatusCodes.Status400BadRequest,
                     title: "Empresa inválida",
                     detail: $"El encabezado {CurrentCompany.HeaderName} no es un identificador válido.");
+            case CurrentCompanyStatus.NotLinked:
+                return Problem(
+                    statusCode: StatusCodes.Status403Forbidden,
+                    title: "Usuario sin empresa",
+                    detail: "Tu usuario no está ligado a una empresa activada.");
             case CurrentCompanyStatus.NotFound:
                 return Problem(
                     statusCode: StatusCodes.Status404NotFound,

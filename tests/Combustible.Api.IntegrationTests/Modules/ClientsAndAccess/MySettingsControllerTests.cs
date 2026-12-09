@@ -94,6 +94,44 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(100m, settings.DefaultKmPerDay);
     }
 
+    [Fact]
+    public async Task Get_AsADispatcher_ReturnsTheLinkedCompanyAndIgnoresTheHeader()
+    {
+        var superadmin = factory.CreateClient();
+        var companyA = await ActivateAsync(superadmin, "empresa-a", "Empresa A", performance: 8m, price: 4m, km: 150m);
+        var companyB = await ActivateAsync(superadmin, "empresa-b", "Empresa B", performance: 30m, price: 9m, km: 90m);
+        var created = await superadmin.PostAsJsonAsync(
+            $"/api/clients/{companyA.Id}/users",
+            new { email = "ana@empresa-a.mx", firstName = "Ana", lastName = "López" });
+        created.EnsureSuccessStatusCode();
+
+        var response = await GetAsync(factory.CreateDispatcherClient("kc-ana@empresa-a.mx"), companyB.Id);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var settings = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(companyA.Id, settings.ClientId);
+    }
+
+    [Fact]
+    public async Task Get_AsADispatcherNotLinkedToAClient_ReturnsForbidden()
+    {
+        var company = await ActivateAsync(factory.CreateClient(), "empresa-a", "Empresa A", performance: 8m, price: 4m, km: 150m);
+
+        var response = await GetAsync(factory.CreateDispatcherClient("kc-sin-empresa"), company.Id);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsResponse>(Json);
+        Assert.Equal("Tu usuario no está ligado a una empresa activada.", problem!.Detail);
+    }
+
+    [Fact]
+    public async Task Get_WithoutSigningIn_ReturnsUnauthorized()
+    {
+        var response = await factory.CreateAnonymousClient().GetAsync("/api/my/settings");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> GetAsync(HttpClient client, Guid companyId)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/my/settings");

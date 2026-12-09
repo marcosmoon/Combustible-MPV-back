@@ -1,11 +1,14 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Combustible.Api.Modules.ClientsAndAccess.Clients;
 
 [ApiController]
 [Route("api/clients")]
+[Authorize(Policy = Policies.Superadmin)]
 public class ClientsController(ClientService service) : ControllerBase
 {
     [HttpGet]

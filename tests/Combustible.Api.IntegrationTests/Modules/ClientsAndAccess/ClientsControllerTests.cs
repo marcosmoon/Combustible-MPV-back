@@ -14,6 +14,16 @@ namespace Combustible.Api.IntegrationTests.Modules.ClientsAndAccess;
 [Collection(IntegrationCollection.Name)]
 public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 {
+    [Fact]
+    public async Task Clients_AreOnlyForSuperadmins()
+    {
+        var dispatcher = await factory.CreateDispatcherClient("kc-dispatcher").GetAsync("/api/clients");
+        var anonymous = await factory.CreateAnonymousClient().GetAsync("/api/clients");
+
+        Assert.Equal(HttpStatusCode.Forbidden, dispatcher.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public Task InitializeAsync() => factory.ResetClientDataAsync();
@@ -72,7 +82,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
             var settings = await db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id);
             return (Client: savedClient, Settings: settings);
         });
-        Assert.Equal("sin-autenticar", saved.Client.ActivatedBy);
+        Assert.Equal("test-superadmin", saved.Client.ActivatedBy);
         Assert.Equal(ClientSettingsDefaults.PerformanceTolerancePercent, saved.Settings.PerformanceTolerancePercent);
         Assert.Equal(ClientSettingsDefaults.PriceTolerancePercent, saved.Settings.PriceTolerancePercent);
         Assert.Equal(ClientSettingsDefaults.DefaultKmPerDay, saved.Settings.DefaultKmPerDay);
@@ -190,14 +200,14 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(12.5m, updated.PerformanceTolerancePercent);
         Assert.Equal(8m, updated.PriceTolerancePercent);
         Assert.Equal(90m, updated.DefaultKmPerDay);
-        Assert.Equal("sin-autenticar", updated.UpdatedBy);
+        Assert.Equal("test-superadmin", updated.UpdatedBy);
         Assert.NotNull(updated.UpdatedAt);
 
         var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
         Assert.Equal(12.5m, saved.PerformanceTolerancePercent);
         Assert.Equal(8m, saved.PriceTolerancePercent);
         Assert.Equal(90m, saved.DefaultKmPerDay);
-        Assert.Equal("sin-autenticar", saved.UpdatedBy);
+        Assert.Equal("test-superadmin", saved.UpdatedBy);
         Assert.NotNull(saved.UpdatedAt);
     }
 
