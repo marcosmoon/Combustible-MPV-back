@@ -12,18 +12,65 @@ public sealed class TarjetasCorporateDirectory(CorporateDbContext db) : ICorpora
     // Length of Clients.Name; the corporate column is wider.
     private const int MaxNameLength = 200;
 
-    public async Task<IReadOnlyList<CorporateCompany>> ListCompaniesAsync(CancellationToken cancellationToken)
-    {
-        try
+    public Task<IReadOnlyList<CorporateCompany>> ListCompaniesAsync(CancellationToken cancellationToken) =>
+        QueryAsync(async () =>
         {
             var customers = await db.Customers
                 .AsNoTracking()
                 .Where(c => c.Active)
                 .ToListAsync(cancellationToken);
 
-            return customers
+            return (IReadOnlyList<CorporateCompany>)customers
                 .Select(c => new CorporateCompany(c.Id.ToString(), Shorten(c.Name.Trim()), c.Rfc?.Trim()))
                 .ToList();
+        });
+
+    public Task<IReadOnlyList<CorporateUser>> ListUsersAsync(string companyExternalId, CancellationToken cancellationToken) =>
+        QueryAsync(async () =>
+        {
+            if (!Guid.TryParse(companyExternalId, out var customerId))
+            {
+                return [];
+            }
+
+            var users = await CompanyUsers(customerId).ToListAsync(cancellationToken);
+            return (IReadOnlyList<CorporateUser>)users
+                .Select(u => new CorporateUser(u.Id.ToString(), u.Name.Trim(), u.Email?.Trim()))
+                .ToList();
+        });
+
+    public Task<IReadOnlyList<CorporateCard>> ListCardsAsync(string companyExternalId, CancellationToken cancellationToken) =>
+        QueryAsync(async () =>
+        {
+            if (!Guid.TryParse(companyExternalId, out var customerId))
+            {
+                return [];
+            }
+
+            var rows = await (
+                from assigned in db.AssignedCards.AsNoTracking()
+                join card in db.Cards.AsNoTracking() on assigned.IdCard equals card.Id
+                join user in CompanyUsers(customerId) on assigned.IdUser equals user.Id
+                where assigned.Active && card.Active && card.IdCardUse == CorporateIds.CorporateCardUseId
+                select new { UserId = user.Id, card.CardNumber })
+                .ToListAsync(cancellationToken);
+
+            return (IReadOnlyList<CorporateCard>)rows
+                .Select(r => new CorporateCard(r.UserId.ToString(), r.CardNumber.Trim()))
+                .ToList();
+        });
+
+    private IQueryable<CorporateUserRow> CompanyUsers(Guid customerId) =>
+        db.Users.AsNoTracking().Where(u =>
+            u.Active
+            && u.IdCustomer == customerId
+            && (u.IdRol == CorporateIds.AdministratorRoleId || u.IdRol == CorporateIds.UserRoleId));
+
+    private static async Task<IReadOnlyList<T>> QueryAsync<T>(Func<Task<IReadOnlyList<T>>> query)
+    {
+        try
+        {
+            return await query();
         }
         // EF wraps transient SQL errors in an InvalidOperationException.
         catch (Exception ex) when (ex is DbException or InvalidOperationException { InnerException: DbException })

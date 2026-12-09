@@ -3,6 +3,7 @@ using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
@@ -65,6 +66,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<Driver>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Vehicle>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
         await db.Set<VehicleReferenceData>().ExecuteDeleteAsync();
@@ -87,6 +89,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Set<ClientSettings>().ExecuteDeleteAsync();
         await db.Set<Client>().ExecuteDeleteAsync();
         CorporateDirectory.Companies.Clear();
+        CorporateDirectory.Users.Clear();
+        CorporateDirectory.Cards.Clear();
         CorporateDirectory.Unavailable = false;
         IdentityProvider.Reset();
     }
@@ -150,10 +154,26 @@ public sealed class FakeCorporateDirectory : ICorporateDirectory
 {
     public List<CorporateCompany> Companies { get; } = [];
 
+    /// <summary>Users by company external id.</summary>
+    public Dictionary<string, List<CorporateUser>> Users { get; } = [];
+
+    /// <summary>Cards by company external id.</summary>
+    public Dictionary<string, List<CorporateCard>> Cards { get; } = [];
+
     public bool Unavailable { get; set; }
 
     public Task<IReadOnlyList<CorporateCompany>> ListCompaniesAsync(CancellationToken cancellationToken) =>
         Unavailable
             ? throw new CorporateDirectoryUnavailableException()
             : Task.FromResult<IReadOnlyList<CorporateCompany>>([.. Companies]);
+
+    public Task<IReadOnlyList<CorporateUser>> ListUsersAsync(string companyExternalId, CancellationToken cancellationToken) =>
+        Unavailable
+            ? throw new CorporateDirectoryUnavailableException()
+            : Task.FromResult<IReadOnlyList<CorporateUser>>(Users.TryGetValue(companyExternalId, out var users) ? [.. users] : []);
+
+    public Task<IReadOnlyList<CorporateCard>> ListCardsAsync(string companyExternalId, CancellationToken cancellationToken) =>
+        Unavailable
+            ? throw new CorporateDirectoryUnavailableException()
+            : Task.FromResult<IReadOnlyList<CorporateCard>>(Cards.TryGetValue(companyExternalId, out var cards) ? [.. cards] : []);
 }
