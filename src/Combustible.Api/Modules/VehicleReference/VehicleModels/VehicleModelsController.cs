@@ -1,4 +1,5 @@
 using Combustible.Api.Common.Paging;
+using Combustible.Api.Common.Results;
 
 using Microsoft.AspNetCore.Mvc;
 
