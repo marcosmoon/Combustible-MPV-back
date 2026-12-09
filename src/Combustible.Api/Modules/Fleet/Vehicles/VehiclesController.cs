@@ -60,6 +60,18 @@ public class VehiclesController(CurrentCompany currentCompany, VehicleService se
         return ToActionResult(await service.UpdateSpecsAsync(id, request, cancellationToken));
     }
 
+    [HttpPut("{id:guid}/status")]
+    public async Task<ActionResult<VehicleResponse>> SetStatus(Guid id, SetVehicleStatusRequest request, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.SetStatusAsync(id, request, cancellationToken));
+    }
+
     private ActionResult<VehicleResponse> ToActionResult(Outcome<VehicleResponse> outcome) =>
         outcome.Status switch
         {

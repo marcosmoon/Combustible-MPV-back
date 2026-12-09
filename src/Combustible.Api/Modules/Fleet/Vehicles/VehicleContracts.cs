@@ -25,3 +25,6 @@ public record VehicleResponse(
 public record CreateVehicleRequest(string? Plate, Guid? VehicleModelId);
 
 public record UpdateVehicleRequest(decimal? TankLiters, decimal? CombinedKmPerLiter);
+
+/// <summary><c>false</c> deactivates the vehicle so it stops being evaluated; <c>true</c> reactivates it.</summary>
+public record SetVehicleStatusRequest(bool? Active);

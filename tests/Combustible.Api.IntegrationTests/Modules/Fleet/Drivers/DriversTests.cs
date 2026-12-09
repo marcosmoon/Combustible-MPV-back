@@ -137,6 +137,20 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SetVehicle_WithInactiveVehicle_IsRejected()
+    {
+        var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        (await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false }))
+            .EnsureSuccessStatusCode();
+
+        var response = await SetVehicleAsync(companyA.Id, driver.Id, vehicle.Id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("El vehículo está dado de baja.", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task OtherCompanyDriver_IsNotFound_AndNotListed()
     {
         var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
@@ -193,6 +207,22 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
 
         Assert.Equal(new DriverResolution(DriverResolutionStatus.NoVehicle, ana.Id), noVehicle);
         Assert.Equal(new DriverResolution(DriverResolutionStatus.Resolved, ana.Id, vehicle.Id), resolved);
+    }
+
+    [Fact]
+    public async Task ResolveByCard_WithDeactivatedUsualVehicle_HasNoVehicle_AndRecoversWhenReactivated()
+    {
+        var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await SetVehicleAsync(companyA.Id, ana.Id, vehicle.Id);
+
+        await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false });
+        var deactivated = await ResolveAsync(companyA.Id, "QR0001");
+        await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = true });
+        var reactivated = await ResolveAsync(companyA.Id, "QR0001");
+
+        Assert.Equal(new DriverResolution(DriverResolutionStatus.NoVehicle, ana.Id), deactivated);
+        Assert.Equal(new DriverResolution(DriverResolutionStatus.Resolved, ana.Id, vehicle.Id), reactivated);
     }
 
     [Fact]

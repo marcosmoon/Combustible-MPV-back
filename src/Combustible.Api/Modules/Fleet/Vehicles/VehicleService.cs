@@ -134,6 +134,34 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         return Outcome<VehicleResponse>.Ok(ToResponse(row));
     }
 
+    public async Task<Outcome<VehicleResponse>> SetStatusAsync(
+        Guid id,
+        SetVehicleStatusRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Active is not { } active)
+        {
+            return Outcome<VehicleResponse>.Invalid(new Dictionary<string, string[]>
+            {
+                ["active"] = ["El estado del vehículo es obligatorio."],
+            });
+        }
+
+        var vehicle = await db.Set<Vehicle>().FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
+        if (vehicle is null)
+        {
+            return NotFound(id);
+        }
+
+        vehicle.IsActive = active;
+        vehicle.UpdatedAt = timeProvider.GetUtcNow();
+        vehicle.UpdatedBy = currentUser.Name;
+        await db.SaveChangesAsync(cancellationToken);
+
+        var row = await Rows().SingleAsync(r => r.Vehicle.Id == vehicle.Id, cancellationToken);
+        return Outcome<VehicleResponse>.Ok(ToResponse(row));
+    }
+
     private async Task<VehicleModel?> FindModelAsync(Guid? modelId, Errors errors, CancellationToken cancellationToken)
     {
         if (modelId is not { } id)
