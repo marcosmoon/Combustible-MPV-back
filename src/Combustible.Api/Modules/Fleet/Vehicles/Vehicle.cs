@@ -21,6 +21,9 @@ public class Vehicle
 
     public bool CombinedKmPerLiterAdjusted { get; set; }
 
+    /// <summary>Km the vehicle drives per day; <c>null</c> means the company default is used.</summary>
+    public decimal? KmPerDay { get; set; }
+
     public bool IsActive { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }

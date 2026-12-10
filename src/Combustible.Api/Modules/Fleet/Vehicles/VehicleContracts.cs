@@ -7,6 +7,14 @@ public enum VehicleValueSource
     Adjusted,
 }
 
+/// <summary>Whether the km per day is set on the vehicle or comes from the company default.</summary>
+public enum VehicleKmPerDaySource
+{
+    Vehicle,
+    CompanyDefault,
+}
+
+/// <summary><c>KmPerDay</c> is the value set on the vehicle (<c>null</c> when it uses the company default).</summary>
 public record VehicleResponse(
     Guid Id,
     string Plate,
@@ -20,11 +28,15 @@ public record VehicleResponse(
     VehicleValueSource TankSource,
     decimal CombinedKmPerLiter,
     VehicleValueSource PerformanceSource,
+    decimal? KmPerDay,
+    decimal EffectiveKmPerDay,
+    VehicleKmPerDaySource KmPerDaySource,
     bool Active);
 
 public record CreateVehicleRequest(string? Plate, Guid? VehicleModelId);
 
-public record UpdateVehicleRequest(decimal? TankLiters, decimal? CombinedKmPerLiter);
+/// <summary>Omit or send <c>null</c> in <c>KmPerDay</c> to fall back to the company default.</summary>
+public record UpdateVehicleRequest(decimal? TankLiters, decimal? CombinedKmPerLiter, decimal? KmPerDay);
 
 /// <summary><c>false</c> deactivates the vehicle so it stops being evaluated; <c>true</c> reactivates it.</summary>
 public record SetVehicleStatusRequest(bool? Active);

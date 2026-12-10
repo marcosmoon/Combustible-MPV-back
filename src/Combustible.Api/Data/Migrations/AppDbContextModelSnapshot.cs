@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209195927_AddDrivers";
+    public override string LastMigrationId => "20261209235543_AddVehicleKmPerDay";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -225,6 +225,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("bit");
 
+                b.Property<decimal?>("KmPerDay")
+                    .HasPrecision(8, 2)
+                    .HasColumnType("decimal(8,2)");
+
                 b.Property<string>("Plate")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -259,6 +263,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Vehicles", t =>
                     {
                         t.HasCheckConstraint("CK_Vehicles_CombinedKmPerLiter", "[CombinedKmPerLiter] > 0");
+
+                        t.HasCheckConstraint("CK_Vehicles_KmPerDay", "[KmPerDay] IS NULL OR [KmPerDay] > 0");
 
                         t.HasCheckConstraint("CK_Vehicles_Plate", "LEN([Plate]) > 0");
 

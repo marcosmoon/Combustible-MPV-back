@@ -15,6 +15,7 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
         {
             t.HasCheckConstraint("CK_Vehicles_TankLiters", "[TankLiters] > 0");
             t.HasCheckConstraint("CK_Vehicles_CombinedKmPerLiter", "[CombinedKmPerLiter] > 0");
+            t.HasCheckConstraint("CK_Vehicles_KmPerDay", "[KmPerDay] IS NULL OR [KmPerDay] > 0");
             t.HasCheckConstraint("CK_Vehicles_Plate", "LEN([Plate]) > 0");
         });
 
@@ -22,6 +23,7 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
         builder.Property(v => v.Plate).IsRequired().HasMaxLength(20);
         builder.Property(v => v.TankLiters).HasPrecision(7, 2);
         builder.Property(v => v.CombinedKmPerLiter).HasPrecision(6, 2);
+        builder.Property(v => v.KmPerDay).HasPrecision(8, 2);
         builder.Property(v => v.CreatedBy).IsRequired().HasMaxLength(100);
         builder.Property(v => v.UpdatedBy).HasMaxLength(100);
 

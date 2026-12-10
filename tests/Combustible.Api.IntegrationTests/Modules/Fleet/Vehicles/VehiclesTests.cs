@@ -59,6 +59,9 @@ public class VehiclesTests(ApiFactory factory) : IAsyncLifetime
             ("ABC-123", "Nissan", "Versa", 2024, "Magna", 41m, 15m, true),
             (vehicle.Plate, vehicle.Brand, vehicle.Model, vehicle.Year, vehicle.FuelTypeName, vehicle.TankLiters, vehicle.CombinedKmPerLiter, vehicle.Active));
         Assert.Equal((VehicleValueSource.Catalog, VehicleValueSource.Catalog), (vehicle.TankSource, vehicle.PerformanceSource));
+        Assert.Null(vehicle.KmPerDay);
+        Assert.Equal(120m, vehicle.EffectiveKmPerDay);
+        Assert.Equal(VehicleKmPerDaySource.CompanyDefault, vehicle.KmPerDaySource);
         Assert.Equal($"/api/vehicles/{vehicle.Id}", response.Headers.Location?.OriginalString);
     }
 
@@ -138,6 +141,84 @@ public class VehiclesTests(ApiFactory factory) : IAsyncLifetime
 
         var back = await ReadAsync<VehicleResponse>(restored);
         Assert.Equal((VehicleValueSource.Catalog, VehicleValueSource.Catalog), (back.TankSource, back.PerformanceSource));
+    }
+
+    [Fact]
+    public async Task Update_StoresTheKmPerDayOfTheVehicle()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+
+        var response = await SendAsync(
+            superadmin,
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicle.Id}",
+            companyA.Id,
+            new { tankLiters = 41m, combinedKmPerLiter = 15m, kmPerDay = 180m });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var changed = await ReadAsync<VehicleResponse>(response);
+        Assert.Equal(180m, changed.KmPerDay);
+        Assert.Equal(180m, changed.EffectiveKmPerDay);
+        Assert.Equal(VehicleKmPerDaySource.Vehicle, changed.KmPerDaySource);
+    }
+
+    [Fact]
+    public async Task Update_WithoutKmPerDay_FallsBackToTheCompanyDefault()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+        (await SendAsync(
+            superadmin,
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicle.Id}",
+            companyA.Id,
+            new { tankLiters = 41m, combinedKmPerLiter = 15m, kmPerDay = 180m })).EnsureSuccessStatusCode();
+
+        var response = await SendAsync(
+            superadmin,
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicle.Id}",
+            companyA.Id,
+            new { tankLiters = 41m, combinedKmPerLiter = 15m, kmPerDay = (decimal?)null });
+
+        var cleared = await ReadAsync<VehicleResponse>(response);
+        Assert.Null(cleared.KmPerDay);
+        Assert.Equal(120m, cleared.EffectiveKmPerDay);
+        Assert.Equal(VehicleKmPerDaySource.CompanyDefault, cleared.KmPerDaySource);
+    }
+
+    [Fact]
+    public async Task Update_WithoutKmPerDay_UsesTheDefaultOfItsOwnCompany()
+    {
+        (await SendAsync(
+            superadmin,
+            HttpMethod.Put,
+            $"/api/clients/{companyB.Id}/settings",
+            null,
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 90m })).EnsureSuccessStatusCode();
+
+        var vehicleA = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "KM-A"));
+        var vehicleB = await ReadAsync<VehicleResponse>(await CreateAsync(companyB.Id, "KM-B"));
+
+        Assert.Equal(120m, vehicleA.EffectiveKmPerDay);
+        Assert.Equal(90m, vehicleB.EffectiveKmPerDay);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(1_000_000)]
+    public async Task Update_WithInvalidKmPerDay_ReturnsFieldError(int kmPerDay)
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+
+        var response = await SendAsync(
+            superadmin,
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicle.Id}",
+            companyA.Id,
+            new { tankLiters = 41m, combinedKmPerLiter = 15m, kmPerDay });
+
+        Assert.Contains("kmPerDay", (await ErrorsAsync(response)).Keys);
     }
 
     [Fact]
@@ -264,8 +345,29 @@ public class VehiclesTests(ApiFactory factory) : IAsyncLifetime
         var specs = await specsService.GetAsync(vehicle.Id, CancellationToken.None);
 
         Assert.NotNull(specs);
-        Assert.Equal((55m, 12.5m, true), (specs.TankLiters, specs.CombinedKmPerLiter, specs.Active));
+        Assert.Equal((55m, 12.5m, 120m, true), (specs.TankLiters, specs.CombinedKmPerLiter, specs.KmPerDay, specs.Active));
         Assert.Equal((VehicleValueSource.Adjusted, VehicleValueSource.Adjusted), (specs.TankSource, specs.PerformanceSource));
+        Assert.Equal(VehicleKmPerDaySource.CompanyDefault, specs.KmPerDaySource);
+    }
+
+    [Fact]
+    public async Task Specs_UsesTheKmPerDayOfTheVehicleWhenSet()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "SPEC-03"));
+        (await SendAsync(
+            superadmin,
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicle.Id}",
+            companyA.Id,
+            new { tankLiters = 41m, combinedKmPerLiter = 15m, kmPerDay = 150m })).EnsureSuccessStatusCode();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<CompanyScope>().Use(companyA.Id);
+        var specs = await scope.ServiceProvider.GetRequiredService<VehicleSpecsService>().GetAsync(vehicle.Id, CancellationToken.None);
+
+        Assert.NotNull(specs);
+        Assert.Equal(150m, specs.KmPerDay);
+        Assert.Equal(VehicleKmPerDaySource.Vehicle, specs.KmPerDaySource);
     }
 
     [Fact]

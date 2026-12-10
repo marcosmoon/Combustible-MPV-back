@@ -2,6 +2,7 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 using Combustible.Api.Modules.VehicleReference.VehicleModels;
 
@@ -10,7 +11,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.Fleet.Vehicles;
 
-public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+public class VehicleService(
+    AppDbContext db,
+    CompanySettingsService companySettings,
+    ICurrentUser currentUser,
+    TimeProvider timeProvider)
 {
     public const string DuplicatePlateMessage = "Ya existe un vehículo con esa placa en la empresa.";
 
@@ -18,6 +23,7 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
     private const int MaxPlateLength = 20;
     private const decimal MaxTankLiters = 99999.99m;
     private const decimal MaxKmPerLiter = 9999.99m;
+    private const decimal MaxKmPerDay = ClientSettingsDefaults.MaxKmPerDay;
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
@@ -42,13 +48,25 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
-        return new PagedResponse<VehicleResponse>(rows.Select(ToResponse).ToList(), page, pageSize, total);
+        var defaults = new Dictionary<Guid, decimal>();
+        foreach (var companyId in rows.Select(r => r.Vehicle.CompanyId).Distinct())
+        {
+            defaults[companyId] = await DefaultKmPerDayAsync(companyId, cancellationToken);
+        }
+
+        return new PagedResponse<VehicleResponse>(
+            rows.Select(row => ToResponse(row, defaults[row.Vehicle.CompanyId])).ToList(),
+            page,
+            pageSize,
+            total);
     }
 
     public async Task<Outcome<VehicleResponse>> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         var row = await Rows().FirstOrDefaultAsync(r => r.Vehicle.Id == id, cancellationToken);
-        return row is null ? NotFound(id) : Outcome<VehicleResponse>.Ok(ToResponse(row));
+        return row is null
+            ? NotFound(id)
+            : Outcome<VehicleResponse>.Ok(ToResponse(row, await DefaultKmPerDayAsync(row.Vehicle.CompanyId, cancellationToken)));
     }
 
     public async Task<Outcome<VehicleResponse>> CreateAsync(
@@ -98,7 +116,7 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         }
 
         var row = await Rows().SingleAsync(r => r.Vehicle.Id == vehicle.Id, cancellationToken);
-        return Outcome<VehicleResponse>.Created(ToResponse(row));
+        return Outcome<VehicleResponse>.Created(ToResponse(row, await DefaultKmPerDayAsync(companyId, cancellationToken)));
     }
 
     public async Task<Outcome<VehicleResponse>> UpdateSpecsAsync(
@@ -115,6 +133,7 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         var errors = new Errors();
         ValidateTank(request.TankLiters, errors);
         ValidatePerformance(request.CombinedKmPerLiter, errors);
+        ValidateKmPerDay(request.KmPerDay, errors);
         if (errors.Any)
         {
             return Outcome<VehicleResponse>.Invalid(errors.ToDictionary());
@@ -126,12 +145,13 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         vehicle.TankLitersAdjusted = vehicle.TankLiters != model.TankLiters;
         vehicle.CombinedKmPerLiter = Math.Round(request.CombinedKmPerLiter!.Value, 2);
         vehicle.CombinedKmPerLiterAdjusted = vehicle.CombinedKmPerLiter != model.CombinedKmPerLiter;
+        vehicle.KmPerDay = request.KmPerDay is { } kmPerDay ? Math.Round(kmPerDay, 2) : null;
         vehicle.UpdatedAt = timeProvider.GetUtcNow();
         vehicle.UpdatedBy = currentUser.Name;
         await db.SaveChangesAsync(cancellationToken);
 
         var row = await Rows().SingleAsync(r => r.Vehicle.Id == vehicle.Id, cancellationToken);
-        return Outcome<VehicleResponse>.Ok(ToResponse(row));
+        return Outcome<VehicleResponse>.Ok(ToResponse(row, await DefaultKmPerDayAsync(vehicle.CompanyId, cancellationToken)));
     }
 
     public async Task<Outcome<VehicleResponse>> SetStatusAsync(
@@ -159,8 +179,11 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         await db.SaveChangesAsync(cancellationToken);
 
         var row = await Rows().SingleAsync(r => r.Vehicle.Id == vehicle.Id, cancellationToken);
-        return Outcome<VehicleResponse>.Ok(ToResponse(row));
+        return Outcome<VehicleResponse>.Ok(ToResponse(row, await DefaultKmPerDayAsync(vehicle.CompanyId, cancellationToken)));
     }
+
+    private async Task<decimal> DefaultKmPerDayAsync(Guid companyId, CancellationToken cancellationToken) =>
+        (await companySettings.GetAsync(companyId, cancellationToken)).DefaultKmPerDay;
 
     private async Task<VehicleModel?> FindModelAsync(Guid? modelId, Errors errors, CancellationToken cancellationToken)
     {
@@ -205,6 +228,19 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         }
     }
 
+    private static void ValidateKmPerDay(decimal? kmPerDay, Errors errors)
+    {
+        if (kmPerDay is not { } km)
+        {
+            return;
+        }
+
+        if (km <= 0 || km > MaxKmPerDay)
+        {
+            errors.Add("kmPerDay", $"Los km por día deben ser mayores que 0 y no exceder {MaxKmPerDay}.");
+        }
+    }
+
     private static Outcome<VehicleResponse> NotFound(Guid id) =>
         Outcome<VehicleResponse>.NotFound($"No existe el vehículo '{id}'.");
 
@@ -219,7 +255,7 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
             FuelTypeName = f.Name,
         };
 
-    private static VehicleResponse ToResponse(Row row) => new(
+    private static VehicleResponse ToResponse(Row row, decimal companyDefaultKmPerDay) => new(
         row.Vehicle.Id,
         row.Vehicle.Plate,
         row.Vehicle.VehicleModelId,
@@ -232,6 +268,9 @@ public class VehicleService(AppDbContext db, ICurrentUser currentUser, TimeProvi
         row.Vehicle.TankLitersAdjusted ? VehicleValueSource.Adjusted : VehicleValueSource.Catalog,
         row.Vehicle.CombinedKmPerLiter,
         row.Vehicle.CombinedKmPerLiterAdjusted ? VehicleValueSource.Adjusted : VehicleValueSource.Catalog,
+        row.Vehicle.KmPerDay,
+        row.Vehicle.KmPerDay ?? companyDefaultKmPerDay,
+        row.Vehicle.KmPerDay is null ? VehicleKmPerDaySource.CompanyDefault : VehicleKmPerDaySource.Vehicle,
         row.Vehicle.IsActive);
 
     private sealed class Row
