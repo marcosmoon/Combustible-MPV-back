@@ -3,6 +3,7 @@ using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
+using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
@@ -56,11 +57,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
 
     public DbSet<Driver> Drivers => Set<Driver>();
 
+    public DbSet<FuelLoad> FuelLoads => Set<FuelLoad>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
         modelBuilder.Entity<Vehicle>().HasQueryFilter(v => v.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<Driver>().HasQueryFilter(d => d.CompanyId == CurrentCompanyId);
+        modelBuilder.Entity<FuelLoad>().HasQueryFilter(l => l.CompanyId == CurrentCompanyId);
     }
 }

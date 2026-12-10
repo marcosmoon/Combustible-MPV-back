@@ -1,0 +1,146 @@
+using System.Globalization;
+
+using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Results;
+using Combustible.Api.Common.Time;
+using Combustible.Api.Data;
+using Combustible.Api.Modules.StationsAndPrices.Stations;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
+
+public class FuelLoadService(AppDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+{
+    private const int MaxCardNumberLength = 50;
+    private const decimal MaxAmount = 9_999_999_999.99m;
+    private const decimal MaxPricePerLiter = 999_999.999m;
+
+    public async Task<Outcome<FuelLoadResponse>> CaptureAsync(
+        CaptureFuelLoadRequest request,
+        Guid companyId,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Errors();
+        var cardNumber = request.CardNumber?.Trim() ?? string.Empty;
+        if (cardNumber.Length == 0)
+        {
+            errors.Add("cardNumber", "La tarjeta es obligatoria.");
+        }
+        else if (cardNumber.Length > MaxCardNumberLength)
+        {
+            errors.Add("cardNumber", $"La tarjeta no puede exceder {MaxCardNumberLength} caracteres.");
+        }
+
+        var stationId = request.FuelStationId;
+        if (stationId is null)
+        {
+            errors.Add("fuelStationId", "La estación es obligatoria.");
+        }
+
+        var loadDate = request.LoadDate;
+        var today = DateOnly.FromDateTime(MexicoTime.ToLocal(timeProvider.GetUtcNow()));
+        if (loadDate is null)
+        {
+            errors.Add("loadDate", "La fecha es obligatoria.");
+        }
+        else if (loadDate > today)
+        {
+            errors.Add("loadDate", "La fecha no puede ser futura.");
+        }
+
+        var amount = request.Amount is { } rawAmount
+            ? Math.Round(rawAmount, 2, MidpointRounding.AwayFromZero)
+            : (decimal?)null;
+        if (amount is null)
+        {
+            errors.Add("amount", "El importe es obligatorio.");
+        }
+        else if (amount <= 0)
+        {
+            errors.Add("amount", "El importe debe ser mayor que cero.");
+        }
+        else if (amount > MaxAmount)
+        {
+            errors.Add("amount", $"El importe no puede exceder {MaxAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
+        }
+
+        var pricePerLiter = request.PricePerLiter is { } rawPrice
+            ? Math.Round(rawPrice, 3, MidpointRounding.AwayFromZero)
+            : (decimal?)null;
+        if (pricePerLiter is null)
+        {
+            errors.Add("pricePerLiter", "El precio por litro es obligatorio.");
+        }
+        else if (pricePerLiter <= 0)
+        {
+            errors.Add("pricePerLiter", "El precio por litro debe ser mayor que cero.");
+        }
+        else if (pricePerLiter > MaxPricePerLiter)
+        {
+            errors.Add("pricePerLiter", $"El precio por litro no puede exceder {MaxPricePerLiter.ToString("N3", CultureInfo.InvariantCulture)}.");
+        }
+
+        if (errors.Any)
+        {
+            return Outcome<FuelLoadResponse>.Invalid(errors.ToDictionary());
+        }
+
+        var stationName = await db.Set<FuelStation>()
+            .AsNoTracking()
+            .Where(s => s.Id == stationId!.Value)
+            .Select(s => s.Name)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (stationName is null)
+        {
+            return Outcome<FuelLoadResponse>.Invalid(new Dictionary<string, string[]>
+            {
+                ["fuelStationId"] = ["La estación no existe."],
+            });
+        }
+
+        var load = new FuelLoad
+        {
+            Id = Guid.NewGuid(),
+            CompanyId = companyId,
+            CardNumber = cardNumber,
+            FuelStationId = stationId!.Value,
+            LoadDate = loadDate!.Value,
+            Amount = amount!.Value,
+            PricePerLiter = pricePerLiter!.Value,
+            CreatedAt = timeProvider.GetUtcNow(),
+            CreatedBy = currentUser.Name,
+        };
+        db.Add(load);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return Outcome<FuelLoadResponse>.Created(new FuelLoadResponse(
+            load.Id,
+            load.CardNumber,
+            load.FuelStationId,
+            stationName,
+            load.LoadDate,
+            load.Amount,
+            load.PricePerLiter));
+    }
+
+    private sealed class Errors
+    {
+        private readonly Dictionary<string, List<string>> items = [];
+
+        public bool Any => items.Count > 0;
+
+        public void Add(string field, string message)
+        {
+            if (!items.TryGetValue(field, out var list))
+            {
+                items[field] = list = [];
+            }
+
+            list.Add(message);
+        }
+
+        public IReadOnlyDictionary<string, string[]> ToDictionary() =>
+            items.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+    }
+}
