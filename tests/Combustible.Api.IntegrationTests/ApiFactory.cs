@@ -5,6 +5,7 @@ using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
+using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.SourceMonitoring.Cne;
 using Combustible.Api.Modules.SourceMonitoring.Conuee;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
@@ -66,6 +67,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<FuelLoad>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Driver>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Vehicle>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
@@ -85,6 +87,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<FuelLoad>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<CompanyUser>().ExecuteDeleteAsync();
         await db.Set<ClientSettings>().ExecuteDeleteAsync();
         await db.Set<Client>().ExecuteDeleteAsync();

@@ -4,6 +4,7 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess;
 using Combustible.Api.Modules.Fleet;
+using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.SourceMonitoring;
 using Combustible.Api.Modules.StationsAndPrices;
 using Combustible.Api.Modules.VehicleReference;
@@ -27,6 +28,7 @@ builder.Services.AddClientsAndAccessModule();
 builder.Services.AddVehicleReferenceModule();
 builder.Services.AddFleetModule();
 builder.Services.AddStationsAndPricesModule();
+builder.Services.AddFuelLoadsModule();
 builder.Services.AddSourceMonitoringModule();
 
 var app = builder.Build();

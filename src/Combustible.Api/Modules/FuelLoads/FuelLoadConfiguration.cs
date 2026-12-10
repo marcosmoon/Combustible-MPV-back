@@ -1,0 +1,38 @@
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.StationsAndPrices.Stations;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Combustible.Api.Modules.FuelLoads;
+
+public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
+{
+    public void Configure(EntityTypeBuilder<FuelLoad> builder)
+    {
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_FuelLoads_CardNumber", "LEN([CardNumber]) > 0");
+            t.HasCheckConstraint("CK_FuelLoads_Amount", "[Amount] > 0");
+            t.HasCheckConstraint("CK_FuelLoads_PricePerLiter", "[PricePerLiter] > 0");
+        });
+
+        builder.Property(l => l.Id).ValueGeneratedNever();
+        builder.Property(l => l.CardNumber).IsRequired().HasMaxLength(50);
+        builder.Property(l => l.Amount).HasPrecision(12, 2);
+        builder.Property(l => l.PricePerLiter).HasPrecision(9, 3);
+        builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(100);
+
+        builder.HasIndex(l => new { l.CompanyId, l.LoadDate });
+
+        builder.HasOne<Client>()
+            .WithMany()
+            .HasForeignKey(l => l.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne<FuelStation>()
+            .WithMany()
+            .HasForeignKey(l => l.FuelStationId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}

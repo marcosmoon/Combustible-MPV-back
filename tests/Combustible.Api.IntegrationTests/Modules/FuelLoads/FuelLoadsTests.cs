@@ -1,0 +1,224 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Time;
+using Combustible.Api.Data;
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.FuelLoads;
+using Combustible.Api.Modules.FuelLoads.CaptureLoad;
+using Combustible.Api.Modules.StationsAndPrices.States;
+using Combustible.Api.Modules.StationsAndPrices.Stations;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Combustible.Api.IntegrationTests.Modules.FuelLoads;
+
+[Collection(IntegrationCollection.Name)]
+public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private static readonly DateOnly Today = DateOnly.FromDateTime(MexicoTime.ToLocal(DateTimeOffset.UtcNow));
+
+    private HttpClient superadmin = null!;
+    private ClientResponse companyA = null!;
+    private ClientResponse companyB = null!;
+    private FuelStationResponse station = null!;
+    private Guid stateId;
+
+    public async Task InitializeAsync()
+    {
+        await factory.ResetImportedDataAsync();
+        await factory.ResetClientDataAsync();
+        superadmin = factory.CreateClient();
+        companyA = await ActivateAsync("empresa-a", "Empresa A");
+        companyB = await ActivateAsync("empresa-b", "Empresa B");
+        stateId = await QueryAsync(db => db.Set<State>().Where(s => s.CveEnt == "22").Select(s => s.Id).SingleAsync());
+        station = await CreateStationAsync("ESTACION PRUEBA");
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Capture_WithoutRequiredFields_ReturnsAllFieldErrors()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new { });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Equal(
+            ["amount", "cardNumber", "fuelStationId", "loadDate", "pricePerLiter"],
+            problem.Errors.Keys.Order());
+    }
+
+    [Fact]
+    public async Task Capture_WithZeroAmountAndPrice_ReturnsFieldErrors()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "QR0001",
+            fuelStationId = station.Id,
+            loadDate = Today,
+            amount = 0m,
+            pricePerLiter = 0m,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Contains("amount", problem.Errors.Keys);
+        Assert.Contains("pricePerLiter", problem.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_WithFutureDate_ReturnsErrorOnLoadDate()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "QR0001",
+            fuelStationId = station.Id,
+            loadDate = Today.AddDays(1),
+            amount = 500m,
+            pricePerLiter = 25m,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Contains("loadDate", problem.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_WithUnknownStation_ReturnsErrorOnFuelStationId()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "QR0001",
+            fuelStationId = Guid.NewGuid(),
+            loadDate = Today,
+            amount = 500m,
+            pricePerLiter = 25m,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Contains("fuelStationId", problem.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_WithValidData_SavesTheLoadAsCaptured()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "  QR0001 ",
+            fuelStationId = station.Id,
+            loadDate = Today,
+            amount = 500m,
+            pricePerLiter = 25m,
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await ReadAsync<FuelLoadResponse>(response);
+        Assert.Equal("QR0001", created.CardNumber);
+        Assert.Equal(station.Id, created.FuelStationId);
+        Assert.Equal("ESTACION PRUEBA", created.FuelStationName);
+        Assert.Equal(500m, created.Amount);
+        Assert.Equal(25m, created.PricePerLiter);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Equal(created.Id, saved.Id);
+        Assert.Equal(companyA.Id, saved.CompanyId);
+    }
+
+    [Fact]
+    public async Task Capture_RoundsTheAmountAndThePriceToTheirStoredPrecision()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500.005m, 25.0005m);
+
+        Assert.Equal(500.01m, created.Amount);
+        Assert.Equal(25.001m, created.PricePerLiter);
+    }
+
+    [Fact]
+    public async Task Capture_IsIsolatedByCompany()
+    {
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        var fromCompanyB = await QueryForCompanyAsync(companyB.Id, db => db.Set<FuelLoad>().ToListAsync());
+        var fromCompanyA = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().ToListAsync());
+
+        Assert.Empty(fromCompanyB);
+        Assert.Single(fromCompanyA);
+    }
+
+    private async Task<FuelStationResponse> CreateStationAsync(string name) =>
+        await ReadAsync<FuelStationResponse>(await SendAsync(
+            HttpMethod.Post,
+            "/api/fuel-stations",
+            companyId: null,
+            new { name, stateId }));
+
+    private async Task<FuelLoadResponse> CreateLoadAsync(
+        string cardNumber,
+        Guid stationId,
+        DateOnly loadDate,
+        decimal amount,
+        decimal pricePerLiter) =>
+        await ReadAsync<FuelLoadResponse>(await SendAsync(
+            HttpMethod.Post,
+            "/api/fuel-loads",
+            companyA.Id,
+            new { cardNumber, fuelStationId = stationId, loadDate, amount, pricePerLiter }));
+
+    private async Task<ClientResponse> ActivateAsync(string externalId, string name)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany(externalId, name));
+        return await ReadAsync<ClientResponse>(await superadmin.PostAsJsonAsync("/api/clients", new { externalId }));
+    }
+
+    private Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, Guid? companyId, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, url);
+        if (companyId is { } id)
+        {
+            request.Headers.Add(CurrentCompany.HeaderName, id.ToString());
+        }
+
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        return superadmin.SendAsync(request);
+    }
+
+    private async Task<T> QueryAsync<T>(Func<AppDbContext, Task<T>> query)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    private async Task<T> QueryForCompanyAsync<T>(Guid companyId, Func<AppDbContext, Task<T>> query)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<CompanyScope>().Use(companyId);
+        return await query(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response, bool ensureSuccess = true)
+    {
+        if (ensureSuccess)
+        {
+            response.EnsureSuccessStatusCode();
+        }
+
+        return JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync(), Json)!;
+    }
+
+    private sealed record ProblemResponse(Dictionary<string, string[]> Errors);
+}
