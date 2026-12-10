@@ -20,6 +20,7 @@ public static class ClientsAndAccessModule
                 ? ActivatorUtilities.CreateInstance<ConfiguredCorporateDirectory>(provider)
                 : ActivatorUtilities.CreateInstance<TarjetasCorporateDirectory>(provider));
         services.AddScoped<ClientService>();
+        services.AddScoped<CompanySettingsService>();
         services.AddOptions<KeycloakAdminOptions>().BindConfiguration(KeycloakAdminOptions.SectionName);
         // No retries: creating a user is not idempotent.
         services.AddHttpClient<IIdentityProviderAdmin, KeycloakAdminClient>(http => http.Timeout = TimeSpan.FromSeconds(30));

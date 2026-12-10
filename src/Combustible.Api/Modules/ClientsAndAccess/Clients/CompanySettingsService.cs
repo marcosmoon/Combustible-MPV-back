@@ -1,0 +1,26 @@
+using Combustible.Api.Data;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Combustible.Api.Modules.ClientsAndAccess.Clients;
+
+/// <summary>Evaluation parameters of an activated client, read by other modules.</summary>
+public sealed record CompanySettings(
+    decimal PerformanceTolerancePercent,
+    decimal PriceTolerancePercent,
+    decimal DefaultKmPerDay);
+
+/// <summary>Public read of the client parameters used by Fleet and FuelLoads.</summary>
+public class CompanySettingsService(AppDbContext db)
+{
+    /// <summary>Settings of an activated client; activation always creates them.</summary>
+    public async Task<CompanySettings> GetAsync(Guid companyId, CancellationToken cancellationToken) =>
+        await db.Set<ClientSettings>()
+            .AsNoTracking()
+            .Where(settings => settings.CompanyId == companyId)
+            .Select(settings => new CompanySettings(
+                settings.PerformanceTolerancePercent,
+                settings.PriceTolerancePercent,
+                settings.DefaultKmPerDay))
+            .SingleAsync(cancellationToken);
+}
