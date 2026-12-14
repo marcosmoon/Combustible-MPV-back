@@ -10,7 +10,7 @@ public enum DriverResolutionStatus
 {
     Resolved,
 
-    /// <summary>The card is unknown, is not assigned to a user, or its user is not marked as a driver.</summary>
+    /// <summary>No driver has the card assigned, or it is no longer an active card of that driver in the corporate directory.</summary>
     NoDriver,
 
     /// <summary>The driver has no usual vehicle, or it was deactivated.</summary>
@@ -30,17 +30,21 @@ public class DriverLookup(AppDbContext db, ICorporateDirectory directory)
             .Select(c => c.ExternalId)
             .SingleAsync(cancellationToken);
         var number = cardNumber.Trim();
-        var cards = await directory.ListCardsAsync(companyExternalId, cancellationToken);
-        var userIds = cards.Where(c => c.CardNumber == number).Select(c => c.UserExternalId).Distinct().ToList();
 
-        // The query filter limits the drivers to the company of the request. If a card is
-        // assigned to several drivers, the oldest one wins so the result is always the same.
+        // Only the card assigned to the driver counts; the user's other cards may be for payments.
+        // The query filter limits the drivers to the company of the request, and the unique
+        // index (CompanyId, CardNumber) guarantees at most one match.
         var driver = await db.Set<Driver>().AsNoTracking()
-            .Where(d => userIds.Contains(d.CorporateUserId))
-            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
-            .Select(d => new { d.Id, d.VehicleId })
-            .FirstOrDefaultAsync(cancellationToken);
+            .Where(d => d.CardNumber == number)
+            .Select(d => new { d.Id, d.CorporateUserId, d.VehicleId })
+            .SingleOrDefaultAsync(cancellationToken);
         if (driver is null)
+        {
+            return new DriverResolution(DriverResolutionStatus.NoDriver);
+        }
+
+        var cards = await directory.ListCardsAsync(companyExternalId, cancellationToken);
+        if (!cards.Any(c => c.CardNumber == number && c.UserExternalId == driver.CorporateUserId))
         {
             return new DriverResolution(DriverResolutionStatus.NoDriver);
         }

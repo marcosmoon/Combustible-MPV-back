@@ -12,6 +12,7 @@ namespace Combustible.Api.Modules.Fleet.Drivers;
 public class DriverService(AppDbContext db, ICorporateDirectory directory, ICurrentUser currentUser, TimeProvider timeProvider)
 {
     public const string AlreadyDriverMessage = "Ese usuario ya es conductor de la empresa.";
+    public const string CardTakenMessage = "Esa tarjeta ya está asignada a otro conductor de la empresa.";
 
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
@@ -87,10 +88,10 @@ public class DriverService(AppDbContext db, ICorporateDirectory directory, ICurr
         return Outcome<DriverResponse>.Created(await ToResponseAsync(companyId, row, cancellationToken));
     }
 
-    public async Task<Outcome<DriverResponse>> SetVehicleAsync(
+    public async Task<Outcome<DriverResponse>> SetAssignmentAsync(
         Guid companyId,
         Guid id,
-        SetDriverVehicleRequest request,
+        SetDriverAssignmentRequest request,
         CancellationToken cancellationToken)
     {
         var driver = await db.Set<Driver>().FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
@@ -99,25 +100,54 @@ public class DriverService(AppDbContext db, ICorporateDirectory directory, ICurr
             return NotFound(id);
         }
 
+        var errors = new Dictionary<string, string[]>();
         if (request.VehicleId is { } vehicleId)
         {
             // The vehicle query filter hides vehicles of other companies.
             var vehicle = await db.Set<Vehicle>().AsNoTracking().FirstOrDefaultAsync(v => v.Id == vehicleId, cancellationToken);
             if (vehicle is null)
             {
-                return Invalid("vehicleId", "El vehículo no existe.");
+                errors["vehicleId"] = ["El vehículo no existe."];
             }
-
-            if (!vehicle.IsActive)
+            else if (!vehicle.IsActive)
             {
-                return Invalid("vehicleId", "El vehículo está dado de baja.");
+                errors["vehicleId"] = ["El vehículo está dado de baja."];
             }
         }
 
+        var cardNumber = string.IsNullOrWhiteSpace(request.CardNumber) ? null : request.CardNumber.Trim();
+        if (cardNumber is not null)
+        {
+            var cards = await directory.ListCardsAsync(await ExternalIdAsync(companyId, cancellationToken), cancellationToken);
+            if (!cards.Any(c => c.UserExternalId == driver.CorporateUserId && c.CardNumber == cardNumber))
+            {
+                errors["cardNumber"] = ["La tarjeta no pertenece al conductor o no está activa."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return Outcome<DriverResponse>.Invalid(errors);
+        }
+
+        if (cardNumber is not null
+            && await db.Set<Driver>().AnyAsync(d => d.Id != driver.Id && d.CardNumber == cardNumber, cancellationToken))
+        {
+            return Outcome<DriverResponse>.Conflict(CardTakenMessage);
+        }
+
         driver.VehicleId = request.VehicleId;
+        driver.CardNumber = cardNumber;
         driver.UpdatedAt = timeProvider.GetUtcNow();
         driver.UpdatedBy = currentUser.Name;
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
+        {
+            return Outcome<DriverResponse>.Conflict(CardTakenMessage);
+        }
 
         var row = await Rows().SingleAsync(r => r.Driver.Id == driver.Id, cancellationToken);
         return Outcome<DriverResponse>.Ok(await ToResponseAsync(companyId, row, cancellationToken));
@@ -152,15 +182,17 @@ public class DriverService(AppDbContext db, ICorporateDirectory directory, ICurr
         return rows.Select(r =>
         {
             var numbers = cards[r.Driver.CorporateUserId].Order().ToList();
+            var assigned = r.Driver.CardNumber;
             return new DriverResponse(
                 r.Driver.Id,
                 r.Driver.CorporateUserId,
                 r.Driver.Name,
                 r.Driver.Email,
                 numbers,
+                assigned,
                 r.Driver.VehicleId,
                 r.VehiclePlate,
-                numbers.Count == 0,
+                assigned is null || !numbers.Contains(assigned),
                 r.Driver.VehicleId is null,
                 !activeUsers.Contains(r.Driver.CorporateUserId));
         }).ToList();

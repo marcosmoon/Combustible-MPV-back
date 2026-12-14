@@ -66,13 +66,15 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Create_MarksTheCorporateUserAsDriver_WithCardFromTheCorporate()
+    public async Task Create_MarksTheCorporateUserAsDriver_WithCardsFromTheCorporate_AndNoneAssigned()
     {
         var response = await CreateAsync(companyA.Id, "user-ana");
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var driver = await ReadAsync<DriverResponse>(response);
-        Assert.Equal(("Ana", "ana@a.mx", false, true), (driver.Name, driver.Email, driver.MissingCard, driver.MissingVehicle));
+        Assert.Equal(
+            ("Ana", "ana@a.mx", null, true, true),
+            (driver.Name, driver.Email, driver.CardNumber, driver.MissingCard, driver.MissingVehicle));
         Assert.Equal(["QR0001"], driver.CardNumbers);
         Assert.Equal($"/api/drivers/{driver.Id}", response.Headers.Location?.OriginalString);
     }
@@ -112,39 +114,95 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SetVehicle_AssignsAndClearsTheUsualVehicle()
+    public async Task SetAssignment_AssignsAndClearsTheUsualVehicleAndCard()
     {
         var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
         var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
 
-        var assigned = await ReadAsync<DriverResponse>(await SetVehicleAsync(companyA.Id, driver.Id, vehicle.Id));
-        Assert.Equal((vehicle.Id, "ABC-123", false), (assigned.VehicleId, assigned.VehiclePlate, assigned.MissingVehicle));
+        var assigned = await ReadAsync<DriverResponse>(await SetAssignmentAsync(companyA.Id, driver.Id, vehicle.Id, " QR0001 "));
+        Assert.Equal(
+            (vehicle.Id, "ABC-123", false, "QR0001", false),
+            (assigned.VehicleId, assigned.VehiclePlate, assigned.MissingVehicle, assigned.CardNumber, assigned.MissingCard));
 
-        var cleared = await ReadAsync<DriverResponse>(await SetVehicleAsync(companyA.Id, driver.Id, null));
-        Assert.Equal((null, true), (cleared.VehicleId, cleared.MissingVehicle));
+        var cleared = await ReadAsync<DriverResponse>(await SetAssignmentAsync(companyA.Id, driver.Id, null, null));
+        Assert.Equal((null, true, null, true), (cleared.VehicleId, cleared.MissingVehicle, cleared.CardNumber, cleared.MissingCard));
     }
 
     [Fact]
-    public async Task SetVehicle_WithVehicleOfAnotherCompany_IsRejected()
+    public async Task SetAssignment_KeepsOnlyTheChosenCard_WhenTheUserHasSeveral()
+    {
+        factory.CorporateDirectory.Cards["empresa-a"].Add(new CorporateCard("user-ana", "PAY0001"));
+        var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+
+        var assigned = await ReadAsync<DriverResponse>(await SetAssignmentAsync(companyA.Id, driver.Id, null, "QR0001"));
+
+        Assert.Equal(["PAY0001", "QR0001"], assigned.CardNumbers);
+        Assert.Equal("QR0001", assigned.CardNumber);
+    }
+
+    [Theory]
+    [InlineData("QR9999")]
+    [InlineData("QR0002")]
+    public async Task SetAssignment_WithCardThatIsNotTheDrivers_IsRejected(string cardNumber)
+    {
+        factory.CorporateDirectory.Cards["empresa-a"].Add(new CorporateCard("user-beto", "QR0002"));
+        var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+
+        var response = await SetAssignmentAsync(companyA.Id, driver.Id, null, cardNumber);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("cardNumber", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task SetAssignment_WithCardAlreadyAssignedToAnotherDriver_ReturnsConflict()
+    {
+        factory.CorporateDirectory.Cards["empresa-a"].Add(new CorporateCard("user-beto", "QR0001"));
+        var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        var beto = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-beto"));
+        await SetAssignmentAsync(companyA.Id, ana.Id, null, "QR0001");
+
+        var response = await SetAssignmentAsync(companyA.Id, beto.Id, null, "QR0001");
+        var again = await SetAssignmentAsync(companyA.Id, ana.Id, null, "QR0001");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("ya está asignada a otro conductor", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task List_FlagsMissingCard_WhenTheAssignedCardIsNoLongerActive()
+    {
+        var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        await SetAssignmentAsync(companyA.Id, driver.Id, null, "QR0001");
+        factory.CorporateDirectory.Cards["empresa-a"].Clear();
+
+        var listed = Assert.Single(await ReadAsync<List<DriverResponse>>(await SendAsync(HttpMethod.Get, "/api/drivers", companyA.Id)));
+
+        Assert.Equal(("QR0001", true), (listed.CardNumber, listed.MissingCard));
+    }
+
+    [Fact]
+    public async Task SetAssignment_WithVehicleOfAnotherCompany_IsRejected()
     {
         var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
         var otherVehicle = await CreateVehicleAsync(companyB.Id, "ZZZ-999");
 
-        var response = await SetVehicleAsync(companyA.Id, driver.Id, otherVehicle.Id);
+        var response = await SetAssignmentAsync(companyA.Id, driver.Id, otherVehicle.Id, "QR0001");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("vehicleId", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task SetVehicle_WithInactiveVehicle_IsRejected()
+    public async Task SetAssignment_WithInactiveVehicle_IsRejected()
     {
         var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
         var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
         (await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false }))
             .EnsureSuccessStatusCode();
 
-        var response = await SetVehicleAsync(companyA.Id, driver.Id, vehicle.Id);
+        var response = await SetAssignmentAsync(companyA.Id, driver.Id, vehicle.Id, "QR0001");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("El vehículo está dado de baja.", await response.Content.ReadAsStringAsync());
@@ -156,7 +214,7 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
         var driver = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
 
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(HttpMethod.Get, $"/api/drivers/{driver.Id}", companyB.Id)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await SetVehicleAsync(companyB.Id, driver.Id, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SetAssignmentAsync(companyB.Id, driver.Id, null, "QR0001")).StatusCode);
         Assert.Empty(await ReadAsync<List<DriverResponse>>(await SendAsync(HttpMethod.Get, "/api/drivers", companyB.Id)));
     }
 
@@ -186,22 +244,36 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ResolveByCard_WithCardAssignedToTwoDrivers_PicksTheOldest()
+    public async Task ResolveByCard_OnlyTheAssignedCardResolvesTheDriver()
+    {
+        factory.CorporateDirectory.Cards["empresa-a"].Add(new CorporateCard("user-ana", "PAY0001"));
+        var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        var beforeAssigning = await ResolveAsync(companyA.Id, "QR0001");
+        await SetAssignmentAsync(companyA.Id, ana.Id, null, "QR0001");
+
+        Assert.Equal(DriverResolutionStatus.NoDriver, beforeAssigning.Status);
+        Assert.Equal(ana.Id, (await ResolveAsync(companyA.Id, "QR0001")).DriverId);
+        Assert.Equal(DriverResolutionStatus.NoDriver, (await ResolveAsync(companyA.Id, "PAY0001")).Status);
+    }
+
+    [Fact]
+    public async Task ResolveByCard_WithAssignedCardNoLongerActive_HasNoDriver()
     {
         var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
-        await CreateAsync(companyA.Id, "user-beto");
-        factory.CorporateDirectory.Cards["empresa-a"].Add(new CorporateCard("user-beto", "QR0001"));
+        await SetAssignmentAsync(companyA.Id, ana.Id, null, "QR0001");
+        factory.CorporateDirectory.Cards["empresa-a"].Clear();
 
-        Assert.Equal(ana.Id, (await ResolveAsync(companyA.Id, "QR0001")).DriverId);
+        Assert.Equal(DriverResolutionStatus.NoDriver, (await ResolveAsync(companyA.Id, "QR0001")).Status);
     }
 
     [Fact]
     public async Task ResolveByCard_FollowsCardToDriverToUsualVehicle()
     {
         var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        await SetAssignmentAsync(companyA.Id, ana.Id, null, "QR0001");
         var noVehicle = await ResolveAsync(companyA.Id, "QR0001");
         var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
-        await SetVehicleAsync(companyA.Id, ana.Id, vehicle.Id);
+        await SetAssignmentAsync(companyA.Id, ana.Id, vehicle.Id, "QR0001");
 
         var resolved = await ResolveAsync(companyA.Id, " QR0001 ");
 
@@ -214,7 +286,7 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
     {
         var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
         var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
-        await SetVehicleAsync(companyA.Id, ana.Id, vehicle.Id);
+        await SetAssignmentAsync(companyA.Id, ana.Id, vehicle.Id, "QR0001");
 
         await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false });
         var deactivated = await ResolveAsync(companyA.Id, "QR0001");
@@ -237,7 +309,8 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
     [Fact]
     public async Task ResolveByCard_DoesNotCrossCompanies()
     {
-        await CreateAsync(companyA.Id, "user-ana");
+        var ana = await ReadAsync<DriverResponse>(await CreateAsync(companyA.Id, "user-ana"));
+        await SetAssignmentAsync(companyA.Id, ana.Id, null, "QR0001");
         factory.CorporateDirectory.Cards["empresa-b"] = [new CorporateCard("user-ana", "QR0001")];
 
         Assert.Equal(DriverResolutionStatus.NoDriver, (await ResolveAsync(companyB.Id, "QR0001")).Status);
@@ -254,8 +327,8 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
             .ResolveByCardAsync(companyId, cardNumber, CancellationToken.None);
     }
 
-    private Task<HttpResponseMessage> SetVehicleAsync(Guid companyId, Guid driverId, Guid? vehicleId) =>
-        SendAsync(HttpMethod.Put, $"/api/drivers/{driverId}/vehicle", companyId, new { vehicleId });
+    private Task<HttpResponseMessage> SetAssignmentAsync(Guid companyId, Guid driverId, Guid? vehicleId, string? cardNumber) =>
+        SendAsync(HttpMethod.Put, $"/api/drivers/{driverId}/assignment", companyId, new { vehicleId, cardNumber });
 
     private async Task<VehicleResponse> CreateVehicleAsync(Guid companyId, string plate) =>
         await ReadAsync<VehicleResponse>(
