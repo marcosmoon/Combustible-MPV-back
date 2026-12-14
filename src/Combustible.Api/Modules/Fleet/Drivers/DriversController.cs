@@ -29,9 +29,9 @@ public class DriversController(CurrentCompany currentCompany, DriverService serv
     public Task<ActionResult<DriverResponse>> Create(CreateDriverRequest request, CancellationToken cancellationToken) =>
         RunOutcomeAsync((companyId, ct) => service.CreateAsync(request, companyId, ct), cancellationToken);
 
-    [HttpPut("{id:guid}/vehicle")]
-    public Task<ActionResult<DriverResponse>> SetVehicle(Guid id, SetDriverVehicleRequest request, CancellationToken cancellationToken) =>
-        RunOutcomeAsync((companyId, ct) => service.SetVehicleAsync(companyId, id, request, ct), cancellationToken);
+    [HttpPut("{id:guid}/assignment")]
+    public Task<ActionResult<DriverResponse>> SetAssignment(Guid id, SetDriverAssignmentRequest request, CancellationToken cancellationToken) =>
+        RunOutcomeAsync((companyId, ct) => service.SetAssignmentAsync(companyId, id, request, ct), cancellationToken);
 
     private Task<ActionResult<T>> RunAsync<T>(Func<Guid, CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
         GuardAsync<T>(async (companyId, ct) => await action(companyId, ct), cancellationToken);
@@ -79,7 +79,10 @@ public class DriversController(CurrentCompany currentCompany, DriverService serv
                 Status = StatusCodes.Status400BadRequest,
             }),
             OutcomeStatus.BadRequest => Problem(statusCode: StatusCodes.Status400BadRequest, title: "Solicitud inválida", detail: outcome.Message),
-            OutcomeStatus.Conflict => Problem(statusCode: StatusCodes.Status409Conflict, title: "Conductor duplicado", detail: outcome.Message),
+            OutcomeStatus.Conflict => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: outcome.Message == DriverService.CardTakenMessage ? "Tarjeta ya asignada" : "Conductor duplicado",
+                detail: outcome.Message),
             _ => throw new InvalidOperationException("Unknown outcome."),
         };
 }

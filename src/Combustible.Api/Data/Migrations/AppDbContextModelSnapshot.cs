@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210070353_AddFuelLoads";
+    public override string LastMigrationId => "20261214211408_AddDriverCardNumber";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -151,6 +151,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("CardNumber")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
                 b.Property<Guid>("CompanyId")
                     .HasColumnType("uniqueidentifier");
 
@@ -189,6 +193,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("VehicleId");
+
+                b.HasIndex("CompanyId", "CardNumber")
+                    .IsUnique()
+                    .HasFilter("[CardNumber] IS NOT NULL");
 
                 b.HasIndex("CompanyId", "CorporateUserId")
                     .IsUnique();
