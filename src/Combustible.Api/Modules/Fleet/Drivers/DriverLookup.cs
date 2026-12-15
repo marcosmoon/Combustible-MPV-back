@@ -17,7 +17,13 @@ public enum DriverResolutionStatus
     NoVehicle,
 }
 
-public sealed record DriverResolution(DriverResolutionStatus Status, Guid? DriverId = null, Guid? VehicleId = null);
+/// <summary>Driver name and vehicle plate travel with the ids so callers do not read the Fleet tables.</summary>
+public sealed record DriverResolution(
+    DriverResolutionStatus Status,
+    Guid? DriverId = null,
+    string? DriverName = null,
+    Guid? VehicleId = null,
+    string? VehiclePlate = null);
 
 /// <summary>Resolves card → corporate user → driver → usual vehicle for fuel loads (stories 27 and 29).</summary>
 public class DriverLookup(AppDbContext db, ICorporateDirectory directory)
@@ -36,7 +42,7 @@ public class DriverLookup(AppDbContext db, ICorporateDirectory directory)
         // index (CompanyId, CardNumber) guarantees at most one match.
         var driver = await db.Set<Driver>().AsNoTracking()
             .Where(d => d.CardNumber == number)
-            .Select(d => new { d.Id, d.CorporateUserId, d.VehicleId })
+            .Select(d => new { d.Id, d.Name, d.CorporateUserId, d.VehicleId })
             .SingleOrDefaultAsync(cancellationToken);
         if (driver is null)
         {
@@ -49,10 +55,14 @@ public class DriverLookup(AppDbContext db, ICorporateDirectory directory)
             return new DriverResolution(DriverResolutionStatus.NoDriver);
         }
 
-        var hasVehicle = driver.VehicleId is { } vehicleId
-            && await db.Set<Vehicle>().AsNoTracking().AnyAsync(v => v.Id == vehicleId && v.IsActive, cancellationToken);
-        return hasVehicle
-            ? new DriverResolution(DriverResolutionStatus.Resolved, driver.Id, driver.VehicleId)
-            : new DriverResolution(DriverResolutionStatus.NoVehicle, driver.Id);
+        var plate = driver.VehicleId is { } vehicleId
+            ? await db.Set<Vehicle>().AsNoTracking()
+                .Where(v => v.Id == vehicleId && v.IsActive)
+                .Select(v => v.Plate)
+                .SingleOrDefaultAsync(cancellationToken)
+            : null;
+        return plate is null
+            ? new DriverResolution(DriverResolutionStatus.NoVehicle, driver.Id, driver.Name)
+            : new DriverResolution(DriverResolutionStatus.Resolved, driver.Id, driver.Name, driver.VehicleId, plate);
     }
 }

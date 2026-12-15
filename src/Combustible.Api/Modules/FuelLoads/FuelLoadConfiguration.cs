@@ -1,4 +1,6 @@
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
+using Combustible.Api.Modules.Fleet.Drivers;
+using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +35,16 @@ public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
         builder.HasOne<FuelStation>()
             .WithMany()
             .HasForeignKey(l => l.FuelStationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Driver>()
+            .WithMany()
+            .HasForeignKey(l => l.DriverId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Vehicle>()
+            .WithMany()
+            .HasForeignKey(l => l.VehicleId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

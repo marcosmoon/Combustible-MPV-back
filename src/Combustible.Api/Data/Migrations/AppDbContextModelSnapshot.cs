@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214211408_AddDriverCardNumber";
+    public override string LastMigrationId => "20261214221458_AddFuelLoadDriverAndVehicle";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -305,6 +305,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
 
+                b.Property<Guid?>("DriverId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.Property<Guid>("FuelStationId")
                     .HasColumnType("uniqueidentifier");
 
@@ -315,9 +318,16 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(9, 3)
                     .HasColumnType("decimal(9,3)");
 
+                b.Property<Guid?>("VehicleId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.HasKey("Id");
 
+                b.HasIndex("DriverId");
+
                 b.HasIndex("FuelStationId");
+
+                b.HasIndex("VehicleId");
 
                 b.HasIndex("CompanyId", "LoadDate");
 
@@ -1189,11 +1199,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
+                b.HasOne("Combustible.Api.Modules.Fleet.Drivers.Driver", null)
+                    .WithMany()
+                    .HasForeignKey("DriverId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 b.HasOne("Combustible.Api.Modules.StationsAndPrices.Stations.FuelStation", null)
                     .WithMany()
                     .HasForeignKey("FuelStationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", null)
+                    .WithMany()
+                    .HasForeignKey("VehicleId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError", b =>

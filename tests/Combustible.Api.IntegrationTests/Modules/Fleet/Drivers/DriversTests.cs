@@ -277,8 +277,8 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
 
         var resolved = await ResolveAsync(companyA.Id, " QR0001 ");
 
-        Assert.Equal(new DriverResolution(DriverResolutionStatus.NoVehicle, ana.Id), noVehicle);
-        Assert.Equal(new DriverResolution(DriverResolutionStatus.Resolved, ana.Id, vehicle.Id), resolved);
+        Assert.Equal(new DriverResolution(DriverResolutionStatus.NoVehicle, ana.Id, "Ana"), noVehicle);
+        Assert.Equal(new DriverResolution(DriverResolutionStatus.Resolved, ana.Id, "Ana", vehicle.Id, "ABC-123"), resolved);
     }
 
     [Fact]
@@ -293,8 +293,8 @@ public class DriversTests(ApiFactory factory) : IAsyncLifetime
         await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = true });
         var reactivated = await ResolveAsync(companyA.Id, "QR0001");
 
-        Assert.Equal(new DriverResolution(DriverResolutionStatus.NoVehicle, ana.Id), deactivated);
-        Assert.Equal(new DriverResolution(DriverResolutionStatus.Resolved, ana.Id, vehicle.Id), reactivated);
+        Assert.Equal(new DriverResolution(DriverResolutionStatus.NoVehicle, ana.Id, "Ana"), deactivated);
+        Assert.Equal(new DriverResolution(DriverResolutionStatus.Resolved, ana.Id, "Ana", vehicle.Id, "ABC-123"), reactivated);
     }
 
     [Fact]

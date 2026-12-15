@@ -14,4 +14,8 @@ public record FuelLoadResponse(
     string FuelStationName,
     DateOnly LoadDate,
     decimal Amount,
-    decimal PricePerLiter);
+    decimal PricePerLiter,
+    Guid? DriverId,
+    string? DriverName,
+    Guid? VehicleId,
+    string? VehiclePlate);
