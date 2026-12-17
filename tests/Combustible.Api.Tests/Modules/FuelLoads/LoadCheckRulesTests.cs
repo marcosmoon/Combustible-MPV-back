@@ -33,15 +33,19 @@ public class LoadCheckRulesTests
     {
         var checks = new[]
         {
+            Check(LoadControl.Schedule),
             Check(LoadControl.ExpectedConsumption),
+            Check(LoadControl.Splitting),
             Check(LoadControl.TankCapacity),
+            Check(LoadControl.ActualYield),
             Check(LoadControl.FuelPrice),
+            Check(LoadControl.OdometerConsistency),
         };
 
         var responses = LoadCheckRules.ToResponses(checks);
 
         Assert.Equal(
-            [LoadControl.TankCapacity, LoadControl.FuelPrice, LoadControl.ExpectedConsumption],
+            LoadCheckRules.Controls,
             responses.Select(r => r.Control));
     }
 

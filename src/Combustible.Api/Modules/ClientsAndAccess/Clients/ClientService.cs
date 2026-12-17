@@ -83,6 +83,9 @@ public class ClientService(
             PerformanceTolerancePercent = ClientSettingsDefaults.PerformanceTolerancePercent,
             PriceTolerancePercent = ClientSettingsDefaults.PriceTolerancePercent,
             DefaultKmPerDay = ClientSettingsDefaults.DefaultKmPerDay,
+            SplittingWindowHours = ClientSettingsDefaults.SplittingWindowHours,
+            RestrictedHoursStart = ClientSettingsDefaults.RestrictedHoursStart,
+            RestrictedHoursEnd = ClientSettingsDefaults.RestrictedHoursEnd,
             CreatedAt = now,
             CreatedBy = currentUser.Name,
         };
@@ -113,6 +116,9 @@ public class ClientService(
                     settings.PerformanceTolerancePercent,
                     settings.PriceTolerancePercent,
                     settings.DefaultKmPerDay,
+                    settings.SplittingWindowHours,
+                    settings.RestrictedHoursStart,
+                    settings.RestrictedHoursEnd,
                     settings.UpdatedAt,
                     settings.UpdatedBy))
             .SingleOrDefaultAsync(cancellationToken);
@@ -146,6 +152,9 @@ public class ClientService(
         settings.PerformanceTolerancePercent = RoundToStoredPrecision(request.PerformanceTolerancePercent!.Value);
         settings.PriceTolerancePercent = RoundToStoredPrecision(request.PriceTolerancePercent!.Value);
         settings.DefaultKmPerDay = RoundToStoredPrecision(request.DefaultKmPerDay!.Value);
+        settings.SplittingWindowHours = Math.Round(request.SplittingWindowHours!.Value, decimals: 1, MidpointRounding.AwayFromZero);
+        settings.RestrictedHoursStart = (byte)request.RestrictedHoursStart!.Value;
+        settings.RestrictedHoursEnd = (byte)request.RestrictedHoursEnd!.Value;
         settings.UpdatedAt = timeProvider.GetUtcNow();
         settings.UpdatedBy = currentUser.Name;
         await db.SaveChangesAsync(cancellationToken);
@@ -160,6 +169,9 @@ public class ClientService(
             settings.PerformanceTolerancePercent,
             settings.PriceTolerancePercent,
             settings.DefaultKmPerDay,
+            settings.SplittingWindowHours,
+            settings.RestrictedHoursStart,
+            settings.RestrictedHoursEnd,
             settings.UpdatedAt,
             settings.UpdatedBy);
 
@@ -181,7 +193,35 @@ public class ClientService(
             errors["defaultKmPerDay"] = ["Los km por día por defecto no pueden ser mayores que 999,999.99."];
         }
 
+        CheckSplittingWindow(errors, request.SplittingWindowHours);
+        CheckHour(errors, "restrictedHoursStart", request.RestrictedHoursStart, "el inicio");
+        CheckHour(errors, "restrictedHoursEnd", request.RestrictedHoursEnd, "el fin");
+
         return errors;
+    }
+
+    private static void CheckSplittingWindow(Dictionary<string, string[]> errors, decimal? value)
+    {
+        if (value is not decimal window)
+        {
+            errors["splittingWindowHours"] = ["Captura la ventana de fraccionamiento."];
+        }
+        else if (Math.Round(window, decimals: 1, MidpointRounding.AwayFromZero) is <= 0 or > ClientSettingsDefaults.MaxSplittingWindowHours)
+        {
+            errors["splittingWindowHours"] = ["La ventana de fraccionamiento debe ser mayor que 0 y no más de 168 horas."];
+        }
+    }
+
+    private static void CheckHour(Dictionary<string, string[]> errors, string field, int? value, string label)
+    {
+        if (value is not int hour)
+        {
+            errors[field] = [$"Captura {label} del horario restringido."];
+        }
+        else if (hour is < 0 or > ClientSettingsDefaults.MaxHour)
+        {
+            errors[field] = [$"{char.ToUpperInvariant(label[0])}{label[1..]} del horario restringido debe ser una hora entre 0 y 23."];
+        }
     }
 
     private static void CheckTolerance(

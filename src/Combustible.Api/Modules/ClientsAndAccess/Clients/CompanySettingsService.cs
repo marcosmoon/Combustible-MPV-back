@@ -8,7 +8,10 @@ namespace Combustible.Api.Modules.ClientsAndAccess.Clients;
 public sealed record CompanySettings(
     decimal PerformanceTolerancePercent,
     decimal PriceTolerancePercent,
-    decimal DefaultKmPerDay);
+    decimal DefaultKmPerDay,
+    decimal SplittingWindowHours,
+    int RestrictedHoursStart,
+    int RestrictedHoursEnd);
 
 /// <summary>Public read of the client parameters used by Fleet and FuelLoads.</summary>
 public class CompanySettingsService(AppDbContext db)
@@ -21,6 +24,9 @@ public class CompanySettingsService(AppDbContext db)
             .Select(settings => new CompanySettings(
                 settings.PerformanceTolerancePercent,
                 settings.PriceTolerancePercent,
-                settings.DefaultKmPerDay))
+                settings.DefaultKmPerDay,
+                settings.SplittingWindowHours,
+                settings.RestrictedHoursStart,
+                settings.RestrictedHoursEnd))
             .SingleAsync(cancellationToken);
 }

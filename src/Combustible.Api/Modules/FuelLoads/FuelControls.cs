@@ -18,7 +18,15 @@ public record ControlInput(
     LoadCheckValueOrigin? KmPerDayOrigin = null,
     decimal? KmPerLiter = null,
     LoadCheckValueOrigin? KmPerLiterOrigin = null,
-    decimal PerformanceTolerancePercent = 0);
+    decimal PerformanceTolerancePercent = 0,
+    TimeOnly? LoadTime = null,
+    int? Odometer = null,
+    int? PreviousOdometer = null,
+    decimal SplittingWindowHours = 0,
+    DateOnly? OtherLoadDate = null,
+    TimeOnly? OtherLoadTime = null,
+    int RestrictedHoursStart = 0,
+    int RestrictedHoursEnd = 0);
 
 public record ControlOutcome(
     LoadCheckResult Result,
@@ -30,7 +38,7 @@ public record ControlOutcome(
     public static ControlOutcome NotEvaluated(string reason) => new(LoadCheckResult.NotEvaluated, null, reason);
 }
 
-/// <summary>The three load controls, pure and without a database. Control 3 is pure too: the evaluator feeds it the vehicle-day group.</summary>
+/// <summary>The load controls, pure and without a database. Control 3 is pure too: the evaluator feeds it the vehicle-day group.</summary>
 public static class FuelControls
 {
     public const string NoDriverReason = "La tarjeta no pertenece a ningún conductor.";
@@ -39,6 +47,16 @@ public static class FuelControls
     public const string NoPreviousLoadReason = "Es la primera carga del vehículo, no hay carga anterior.";
     public const string NoPerformanceReason = "El vehículo no tiene rendimiento ni km por día para calcular los litros esperados.";
     public const string NoReferencePriceReason = "No hay precio de referencia para la estación ni para su zona.";
+    public const string NoLoadVehicleReason = "La carga no tiene vehículo.";
+    public const string NoOdometerReason = "La carga no tiene odómetro.";
+    public const string FirstOdometerLoadReason = "Es la primera carga del vehículo con odómetro.";
+    public const string NoCoherentOdometerReason = "No se puede calcular sin odómetro coherente.";
+    public const string NoYieldReason = "El vehículo no tiene rendimiento.";
+    public const string NoLoadMomentReason = "La carga no tiene fecha y hora.";
+    public const string OdometerFormula = "odómetro − odómetro anterior > 0";
+    public const string ActualYieldFormula = "km ÷ litros < rendimiento × (1 − tolerancia)";
+    public const string SplittingFormula = "otra carga del vehículo a ≤ ventana de fraccionamiento";
+    public const string ScheduleFormula = "la hora de la carga cae en el horario restringido";
     public const string TankFormula = "litros > capacidad del tanque";
     public const string PriceFormula = "precio por litro > referencia × (1 + tolerancia)";
     public const string ExpectedConsumptionFormula = "litros del día > litros esperados × (1 + tolerancia)";
@@ -134,11 +152,155 @@ public static class FuelControls
             : new ControlOutcome(LoadCheckResult.Passed, null, null, ExpectedConsumptionFormula, values);
     }
 
+    /// <summary>
+    /// The odometer must go up between consecutive loads of the vehicle that have an odometer: km = odometer − previous
+    /// odometer, and zero or negative km is an alert. The evaluator feeds the previous load with an odometer.
+    /// </summary>
+    public static ControlOutcome CheckOdometerConsistency(ControlInput input)
+    {
+        if (input.VehicleId is null)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadVehicleReason);
+        }
+
+        if (input.Odometer is not { } odometer)
+        {
+            return ControlOutcome.NotEvaluated(NoOdometerReason);
+        }
+
+        if (input.PreviousOdometer is not { } previous)
+        {
+            return ControlOutcome.NotEvaluated(FirstOdometerLoadReason);
+        }
+
+        var km = odometer - previous;
+        IReadOnlyList<LoadCheckValue> values =
+        [
+            new("Odómetro", odometer, "km", LoadCheckValueOrigin.Capture),
+            new("Odómetro anterior", previous, "km", LoadCheckValueOrigin.PreviousLoad),
+            new("Recorrido", km, "km", LoadCheckValueOrigin.Calculated),
+        ];
+        return km > 0
+            ? new ControlOutcome(LoadCheckResult.Passed, null, null, OdometerFormula, values)
+            : new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Critical, null, OdometerFormula, values);
+    }
+
+    /// <summary>
+    /// Real yield (km ÷ liters, using the km of the odometer control) against the vehicle yield minus the yield tolerance.
+    /// Real and minimum are rounded to 2 decimals so what is shown is what was compared; equal to the minimum passes.
+    /// </summary>
+    public static ControlOutcome CheckActualYield(ControlInput input)
+    {
+        if (input.VehicleId is null)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadVehicleReason);
+        }
+
+        if (input.Odometer is not { } odometer || input.PreviousOdometer is not { } previous || odometer - previous <= 0 || input.Liters <= 0)
+        {
+            return ControlOutcome.NotEvaluated(NoCoherentOdometerReason);
+        }
+
+        if (input.KmPerLiter is not { } expected || expected <= 0 || input.KmPerLiterOrigin is not { } expectedOrigin)
+        {
+            return ControlOutcome.NotEvaluated(NoYieldReason);
+        }
+
+        var real = Math.Round((odometer - previous) / input.Liters, 2, MidpointRounding.AwayFromZero);
+        var minimum = Math.Round(expected * (1 - input.PerformanceTolerancePercent / 100m), 2, MidpointRounding.AwayFromZero);
+        IReadOnlyList<LoadCheckValue> values =
+        [
+            new("km/L reales", real, "km/L", LoadCheckValueOrigin.Calculated),
+            new("km/L esperados", expected, "km/L", expectedOrigin),
+            new("Tolerancia de rendimiento", input.PerformanceTolerancePercent, "%", LoadCheckValueOrigin.ClientSettings),
+            new("Mínimo aceptado", minimum, "km/L", LoadCheckValueOrigin.Calculated),
+        ];
+        return real < minimum
+            ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, ActualYieldFormula, values)
+            : new ControlOutcome(LoadCheckResult.Passed, null, null, ActualYieldFormula, values);
+    }
+
+    /// <summary>
+    /// Alert when another load of the same vehicle is within the splitting window (minutes between the two moments, in
+    /// either direction; exactly the window is an alert). The evaluator feeds the closest other load, if any is in range.
+    /// </summary>
+    public static ControlOutcome CheckSplitting(ControlInput input)
+    {
+        if (input.VehicleId is null)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadVehicleReason);
+        }
+
+        if (input.LoadDate is not { } date || input.LoadTime is not { } time)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadMomentReason);
+        }
+
+        var windowMinutes = input.SplittingWindowHours * 60m;
+        var window = new LoadCheckValue("Ventana de fraccionamiento", input.SplittingWindowHours, "h", LoadCheckValueOrigin.ClientSettings);
+        if (input.OtherLoadDate is not { } otherDate || input.OtherLoadTime is not { } otherTime)
+        {
+            return new ControlOutcome(LoadCheckResult.Passed, null, null, SplittingFormula, [window]);
+        }
+
+        var minutes = MinutesBetween(date, time, otherDate, otherTime);
+        if (minutes > windowMinutes)
+        {
+            return new ControlOutcome(LoadCheckResult.Passed, null, null, SplittingFormula, [window]);
+        }
+
+        IReadOnlyList<LoadCheckValue> values =
+        [
+            window,
+            new("Diferencia con otra carga", minutes, "min", LoadCheckValueOrigin.OtherLoad),
+        ];
+        return new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, SplittingFormula, values);
+    }
+
+    /// <summary>
+    /// Alert (low severity) when the load hour falls in [start, end) of the restricted hours; the window crosses
+    /// midnight when start is after end, and start equal to end means there is no restriction.
+    /// </summary>
+    public static ControlOutcome CheckSchedule(ControlInput input)
+    {
+        if (input.VehicleId is null)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadVehicleReason);
+        }
+
+        if (input.LoadTime is not { } time)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadMomentReason);
+        }
+
+        var start = input.RestrictedHoursStart;
+        var end = input.RestrictedHoursEnd;
+        var hour = time.Hour;
+        var restricted = start != end && (start < end ? hour >= start && hour < end : hour >= start || hour < end);
+        IReadOnlyList<LoadCheckValue> values =
+        [
+            new("Hora de la carga", hour, "h", LoadCheckValueOrigin.Capture),
+            new("Inicio del horario restringido", start, "h", LoadCheckValueOrigin.ClientSettings),
+            new("Fin del horario restringido", end, "h", LoadCheckValueOrigin.ClientSettings),
+        ];
+        return restricted
+            ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Low, null, ScheduleFormula, values)
+            : new ControlOutcome(LoadCheckResult.Passed, null, null, ScheduleFormula, values);
+    }
+
+    /// <summary>Absolute minutes between two load moments; seconds are ignored, as loads are captured to the minute.</summary>
+    public static int MinutesBetween(DateOnly date, TimeOnly time, DateOnly otherDate, TimeOnly otherTime) =>
+        Math.Abs(((date.DayNumber - otherDate.DayNumber) * 1440) + ((time.Hour - otherTime.Hour) * 60) + (time.Minute - otherTime.Minute));
+
     public static ControlOutcome Check(LoadControl control, ControlInput input) => control switch
     {
         LoadControl.TankCapacity => CheckTankCapacity(input),
         LoadControl.FuelPrice => CheckFuelPrice(input),
         LoadControl.ExpectedConsumption => CheckExpectedConsumption(input),
+        LoadControl.OdometerConsistency => CheckOdometerConsistency(input),
+        LoadControl.ActualYield => CheckActualYield(input),
+        LoadControl.Splitting => CheckSplitting(input),
+        LoadControl.Schedule => CheckSchedule(input),
         _ => throw new ArgumentOutOfRangeException(nameof(control)),
     };
 

@@ -83,7 +83,7 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var update = await client.PutAsJsonAsync(
             $"/api/clients/{company.Id}/settings",
-            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m });
+            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
         update.EnsureSuccessStatusCode();
 
         var response = await GetAsync(client, company.Id);
@@ -92,6 +92,24 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(12m, settings.PerformanceTolerancePercent);
         Assert.Equal(7m, settings.PriceTolerancePercent);
         Assert.Equal(100m, settings.DefaultKmPerDay);
+    }
+
+    [Fact]
+    public async Task Get_ReturnsTheSplittingWindowAndTheRestrictedHoursOfTheCompany()
+    {
+        var client = factory.CreateClient();
+        var companyA = await ActivateAsync(client, "empresa-a", "Empresa A", performance: 20m, price: 5m, km: 120m);
+        var companyB = await ActivateAsync(client, "empresa-b", "Empresa B", performance: 20m, price: 5m, km: 120m);
+        (await client.PutAsJsonAsync(
+            $"/api/clients/{companyA.Id}/settings",
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 4.5m, restrictedHoursStart = 20, restrictedHoursEnd = 5 }))
+            .EnsureSuccessStatusCode();
+
+        var settingsA = (await (await GetAsync(client, companyA.Id)).Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        var settingsB = (await (await GetAsync(client, companyB.Id)).Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+
+        Assert.Equal((4.5m, 20, 5), (settingsA.SplittingWindowHours, settingsA.RestrictedHoursStart, settingsA.RestrictedHoursEnd));
+        Assert.Equal((2m, 22, 6), (settingsB.SplittingWindowHours, settingsB.RestrictedHoursStart, settingsB.RestrictedHoursEnd));
     }
 
     [Fact]
@@ -110,6 +128,7 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var settings = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
         Assert.Equal(companyA.Id, settings.ClientId);
+        Assert.Equal((2m, 22, 6), (settings.SplittingWindowHours, settings.RestrictedHoursStart, settings.RestrictedHoursEnd));
     }
 
     [Fact]
@@ -159,6 +178,9 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
                 performanceTolerancePercent = performance,
                 priceTolerancePercent = price,
                 defaultKmPerDay = km,
+                splittingWindowHours = 2m,
+                restrictedHoursStart = 22,
+                restrictedHoursEnd = 6,
             });
         update.EnsureSuccessStatusCode();
 
