@@ -144,9 +144,81 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal("ESTACION PRUEBA", created.FuelStationName);
         Assert.Equal(500m, created.Amount);
         Assert.Equal(25m, created.PricePerLiter);
+        Assert.Equal(20.00m, created.Liters);
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
         Assert.Equal(created.Id, saved.Id);
         Assert.Equal(companyA.Id, saved.CompanyId);
+    }
+
+    [Fact]
+    public async Task Capture_PersistsTheLitersAsAmountOverPrice()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Equal(20.00m, created.Liters);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Equal(20.00m, saved.Liters);
+    }
+
+    [Fact]
+    public async Task Capture_RoundsTheLitersToTwoDecimals()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 100m, 3m);
+
+        Assert.Equal(33.33m, created.Liters);
+    }
+
+    [Fact]
+    public async Task Capture_RoundsLitersMidpointsAwayFromZero()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 0.5m, 100m);
+
+        Assert.Equal(0.01m, created.Liters);
+    }
+
+    [Fact]
+    public async Task Capture_LaterLoadsAtAnotherPriceDoNotChangeStoredLiters()
+    {
+        var first = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 20m);
+
+        var loads = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().ToListAsync());
+        Assert.Equal(20.00m, loads.Single(l => l.Id == first.Id).Liters);
+        Assert.Contains(loads, l => l.Liters == 25.00m);
+    }
+
+    [Fact]
+    public async Task Capture_WithAnAmountTooSmallForZeroLiters_IsRejected()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "QR0001",
+            fuelStationId = station.Id,
+            loadDate = Today,
+            amount = 0.01m,
+            pricePerLiter = 25m,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Contains("amount", problem.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_WithAnAmountAndPriceThatOverflowTheLiters_IsRejected()
+    {
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "QR0001",
+            fuelStationId = station.Id,
+            loadDate = Today,
+            amount = 9_999_999_999.99m,
+            pricePerLiter = 0.001m,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Contains("amount", problem.Errors.Keys);
     }
 
     [Fact]

@@ -17,12 +17,14 @@ public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
             t.HasCheckConstraint("CK_FuelLoads_CardNumber", "LEN([CardNumber]) > 0");
             t.HasCheckConstraint("CK_FuelLoads_Amount", "[Amount] > 0");
             t.HasCheckConstraint("CK_FuelLoads_PricePerLiter", "[PricePerLiter] > 0");
+            t.HasCheckConstraint("CK_FuelLoads_Liters", "[Liters] > 0");
         });
 
         builder.Property(l => l.Id).ValueGeneratedNever();
         builder.Property(l => l.CardNumber).IsRequired().HasMaxLength(50);
         builder.Property(l => l.Amount).HasPrecision(12, 2);
         builder.Property(l => l.PricePerLiter).HasPrecision(9, 3);
+        builder.Property(l => l.Liters).HasPrecision(9, 2);
         builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(100);
 
         builder.HasIndex(l => new { l.CompanyId, l.LoadDate });
