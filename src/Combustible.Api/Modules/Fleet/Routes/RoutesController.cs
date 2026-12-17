@@ -1,0 +1,89 @@
+using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Paging;
+using Combustible.Api.Common.Results;
+
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Combustible.Api.Modules.Fleet.Routes;
+
+[ApiController]
+[Route("api/routes")]
+[Authorize(Policy = Policies.CompanyScoped)]
+public class RoutesController(CurrentCompany currentCompany, RouteService service)
+    : CompanyScopedControllerBase(currentCompany, "sus rutas")
+{
+    [HttpGet]
+    public async Task<ActionResult<PagedResponse<RouteResponse>>> List(
+        string? search,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return Ok(await service.ListAsync(search, page, pageSize, cancellationToken));
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<RouteResponse>> Get(Guid id, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        return problem ?? ToActionResult(await service.GetAsync(id, cancellationToken));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<RouteResponse>> Create(SaveRouteRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.CreateAsync(request, companyId, cancellationToken));
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<RouteResponse>> Update(Guid id, SaveRouteRequest request, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.UpdateAsync(id, request, cancellationToken));
+    }
+
+    [HttpPut("{id:guid}/status")]
+    public async Task<ActionResult<RouteResponse>> SetStatus(Guid id, SetRouteStatusRequest request, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.SetStatusAsync(id, request, cancellationToken));
+    }
+
+    private ActionResult<RouteResponse> ToActionResult(Outcome<RouteResponse> outcome) =>
+        outcome.Status switch
+        {
+            OutcomeStatus.Ok => outcome.Value!,
+            OutcomeStatus.Created => Created($"/api/routes/{outcome.Value!.Id}", outcome.Value),
+            OutcomeStatus.NotFound => Problem(statusCode: StatusCodes.Status404NotFound, title: "Ruta no encontrada", detail: outcome.Message),
+            OutcomeStatus.Invalid => ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            }),
+            OutcomeStatus.BadRequest => Problem(statusCode: StatusCodes.Status400BadRequest, title: "Solicitud inválida", detail: outcome.Message),
+            _ => throw new InvalidOperationException("Unknown outcome."),
+        };
+}
