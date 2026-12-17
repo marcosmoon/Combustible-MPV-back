@@ -139,6 +139,26 @@ public class FuelLoadService(
             CreatedBy = currentUser.Name,
         };
         db.Add(load);
+
+        var input = new ControlInput(load.DriverId, load.VehicleId);
+        var checks = LoadCheckRules.Controls
+            .Select(control =>
+            {
+                var outcome = FuelControls.Check(control, input);
+                return new LoadCheck
+                {
+                    Id = Guid.NewGuid(),
+                    CompanyId = companyId,
+                    FuelLoadId = load.Id,
+                    Control = control,
+                    Result = outcome.Result,
+                    Severity = outcome.Severity,
+                    Reason = outcome.Reason,
+                    CreatedAt = load.CreatedAt,
+                };
+            })
+            .ToList();
+        db.AddRange(checks);
         await db.SaveChangesAsync(cancellationToken);
 
         return Outcome<FuelLoadResponse>.Created(new FuelLoadResponse(
@@ -154,7 +174,9 @@ public class FuelLoadService(
             resolution.DriverName,
             load.VehicleId,
             resolution.VehiclePlate,
-            FuelLoadLinkRules.Of(load.DriverId, load.VehicleId)));
+            FuelLoadLinkRules.Of(load.DriverId, load.VehicleId),
+            LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
+            LoadCheckRules.ToResponses(checks)));
     }
 
     private sealed class Errors

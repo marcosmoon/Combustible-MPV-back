@@ -20,4 +20,6 @@ public record FuelLoadResponse(
     string? DriverName,
     Guid? VehicleId,
     string? VehiclePlate,
-    FuelLoadLink LoadLink);
+    FuelLoadLink LoadLink,
+    LoadCheckResult Evaluation,
+    IReadOnlyList<LoadCheckResponse> Checks);

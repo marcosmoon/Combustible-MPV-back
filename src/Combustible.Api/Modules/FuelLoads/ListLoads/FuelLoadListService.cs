@@ -42,14 +42,21 @@ public class FuelLoadListService(AppDbContext db)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
+        var loadIds = rows.Select(r => r.Load.Id).ToList();
+        var checksByLoad = (await db.Set<LoadCheck>()
+                .AsNoTracking()
+                .Where(c => loadIds.Contains(c.FuelLoadId))
+                .ToListAsync(cancellationToken))
+            .ToLookup(c => c.FuelLoadId);
+
         return Outcome<PagedResponse<FuelLoadResponse>>.Ok(new PagedResponse<FuelLoadResponse>(
-            rows.Select(ToResponse).ToList(),
+            rows.Select(r => ToResponse(r, checksByLoad[r.Load.Id])).ToList(),
             page,
             pageSize,
             total));
     }
 
-    private static FuelLoadResponse ToResponse(Row row) => new(
+    private static FuelLoadResponse ToResponse(Row row, IEnumerable<LoadCheck> checks) => new(
         row.Load.Id,
         row.Load.CardNumber,
         row.Load.FuelStationId,
@@ -62,7 +69,9 @@ public class FuelLoadListService(AppDbContext db)
         row.DriverName,
         row.Load.VehicleId,
         row.VehiclePlate,
-        FuelLoadLinkRules.Of(row.Load.DriverId, row.Load.VehicleId));
+        FuelLoadLinkRules.Of(row.Load.DriverId, row.Load.VehicleId),
+        LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
+        LoadCheckRules.ToResponses(checks));
 
     private IQueryable<Row> Rows() =>
         from l in db.Set<FuelLoad>().AsNoTracking()
