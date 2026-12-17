@@ -535,16 +535,144 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Capture_WithDriverAndVehicle_NeverShowsTheLoadAsPassedWhileControlsAreUnavailable()
+    public async Task Capture_WithDriverAndVehicle_NeverShowsTheLoadAsPassedWhileControlsTwoAndThreeAreUnavailable()
     {
-        RegisterCorporateUser("user-ana", "QR0001");
-        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
-        await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+        await SetUpDriverWithVehicleAsync();
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
 
         Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
-        Assert.All(created.Checks, c => Assert.Equal("Control aún no disponible.", c.Reason));
+        Assert.Equal(LoadCheckResult.Passed, created.Checks[0].Result);
+        Assert.All(created.Checks.Skip(1), c => Assert.Equal("Control aún no disponible.", c.Reason));
+    }
+
+    [Fact]
+    public async Task Capture_WithMoreLitersThanTheTank_RaisesACriticalAlertWithValuesAndCatalogOrigin()
+    {
+        await SetUpDriverWithVehicleAsync();
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
+
+        Assert.Equal(80m, created.Liters);
+        Assert.Equal(LoadCheckResult.Alert, created.Evaluation);
+        var tank = created.Checks[0];
+        Assert.Equal(LoadControl.TankCapacity, tank.Control);
+        Assert.Equal(LoadCheckResult.Alert, tank.Result);
+        Assert.Equal(LoadCheckSeverity.Critical, tank.Severity);
+        Assert.Equal("litros > capacidad del tanque", tank.Formula);
+        Assert.Equal(
+            [
+                new LoadCheckValue("Litros cargados", 80m, "L", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Capacidad del tanque", 41m, "L", LoadCheckValueOrigin.Catalog),
+            ],
+            tank.Values);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        var savedTank = saved.Single(c => c.Control == LoadControl.TankCapacity);
+        Assert.Equal(LoadCheckResult.Alert, savedTank.Result);
+        Assert.Equal(tank.Values, savedTank.Values);
+        var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+        Assert.Equal(LoadCheckResult.Alert, listed.Evaluation);
+        Assert.Equal(tank.Values, listed.Checks[0].Values);
+        Assert.Equal(tank.Formula, listed.Checks[0].Formula);
+    }
+
+    [Fact]
+    public async Task Capture_WithLitersWithinTheTank_PassesControlOneButTheLoadStaysNotEvaluated()
+    {
+        await SetUpDriverWithVehicleAsync();
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 1025m, 25m);
+
+        Assert.Equal(41m, created.Liters);
+        Assert.Equal(LoadCheckResult.Passed, created.Checks[0].Result);
+        Assert.Null(created.Checks[0].Severity);
+        Assert.Equal(2, created.Checks[0].Values.Count);
+        Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
+    }
+
+    [Fact]
+    public async Task Capture_UsesTheAdjustedTankAndReportsItsOrigin()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await AdjustTankAsync(vehicle.Id, 60m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 1250m, 25m);
+
+        Assert.Equal(50m, created.Liters);
+        var tank = created.Checks[0];
+        Assert.Equal(LoadCheckResult.Passed, tank.Result);
+        Assert.Equal(new LoadCheckValue("Capacidad del tanque", 60m, "L", LoadCheckValueOrigin.Adjusted), tank.Values[1]);
+    }
+
+    [Fact]
+    public async Task Capture_ChangingTheTankLaterDoesNotChangeEarlierLoads()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
+
+        await AdjustTankAsync(vehicle.Id, 100m);
+
+        var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+        Assert.Equal(LoadCheckResult.Alert, listed.Evaluation);
+        Assert.Equal(created.Checks[0].Values, listed.Checks[0].Values);
+        Assert.Equal(41m, listed.Checks[0].Values[1].Value);
+        Assert.Equal(LoadCheckValueOrigin.Catalog, listed.Checks[0].Values[1].Origin);
+    }
+
+    [Fact]
+    public async Task Capture_WithoutDriverOrVehicle_LeavesValuesAndFormulaEmpty()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
+
+        Assert.All(created.Checks, c =>
+        {
+            Assert.Null(c.Formula);
+            Assert.Empty(c.Values);
+        });
+    }
+
+    [Fact]
+    public async Task List_WithOnlyAlerts_ReturnsJustTheLoadsWithAnAlertAndCountsThem()
+    {
+        await SetUpDriverWithVehicleAsync();
+        var alert = await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+        await CreateLoadAsync("QR0009", station.Id, Today, 2000m, 25m);
+
+        var all = await ListAsync(companyA.Id, "");
+        var onlyAlerts = await ListAsync(companyA.Id, "?onlyAlerts=true");
+        var notFiltered = await ListAsync(companyA.Id, "?onlyAlerts=false");
+
+        Assert.Equal(3, all.Total);
+        Assert.Equal(3, notFiltered.Total);
+        var row = Assert.Single(onlyAlerts.Items);
+        Assert.Equal(alert.Id, row.Id);
+        Assert.Equal(1, onlyAlerts.Total);
+    }
+
+    [Fact]
+    public async Task List_WithOnlyAlerts_CombinesWithTheVehicleFilterAndPaging()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-1), 2000m, 25m);
+
+        var page = await ListAsync(companyA.Id, $"?vehicleId={vehicle.Id}&onlyAlerts=true&page=2&pageSize=1");
+
+        Assert.Equal(2, page.Total);
+        Assert.Equal(Today.AddDays(-1), Assert.Single(page.Items).LoadDate);
+    }
+
+    [Fact]
+    public async Task List_WithOnlyAlerts_IsIsolatedByCompany()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
+
+        var ofB = await ListAsync(companyB.Id, "?onlyAlerts=true");
+
+        Assert.Empty(ofB.Items);
+        Assert.Equal(0, ofB.Total);
     }
 
     [Fact]
@@ -574,6 +702,21 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(3, fromCompanyA.Count);
         Assert.Empty((await ListAsync(companyB.Id, "")).Items);
     }
+
+    private async Task<VehicleResponse> SetUpDriverWithVehicleAsync()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+        return vehicle;
+    }
+
+    private async Task AdjustTankAsync(Guid vehicleId, decimal tankLiters) =>
+        (await SendAsync(
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicleId}",
+            companyA.Id,
+            new { tankLiters, combinedKmPerLiter = 15m })).EnsureSuccessStatusCode();
 
     private async Task<PagedResponse<FuelLoadResponse>> ListAsync(Guid companyId, string query) =>
         await ReadAsync<PagedResponse<FuelLoadResponse>>(

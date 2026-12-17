@@ -5,6 +5,7 @@ using Combustible.Api.Common.Results;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.Fleet.Drivers;
+using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
 public class FuelLoadService(
     AppDbContext db,
     DriverLookup driverLookup,
+    VehicleSpecsService vehicleSpecs,
     ICurrentUser currentUser,
     TimeProvider timeProvider)
 {
@@ -140,7 +142,17 @@ public class FuelLoadService(
         };
         db.Add(load);
 
-        var input = new ControlInput(load.DriverId, load.VehicleId);
+        // The effective tank (catalog or adjusted) is read through Fleet's public service and saved as
+        // values on the check, so changing the tank later never rewrites earlier loads.
+        var specs = load.VehicleId is { } vehicleId
+            ? await vehicleSpecs.GetAsync(vehicleId, cancellationToken)
+            : null;
+        var input = new ControlInput(
+            load.DriverId,
+            load.VehicleId,
+            load.Liters,
+            specs?.TankLiters,
+            specs is null ? null : OriginOf(specs.TankSource));
         var checks = LoadCheckRules.Controls
             .Select(control =>
             {
@@ -154,6 +166,8 @@ public class FuelLoadService(
                     Result = outcome.Result,
                     Severity = outcome.Severity,
                     Reason = outcome.Reason,
+                    Formula = outcome.Formula,
+                    Values = outcome.Values,
                     CreatedAt = load.CreatedAt,
                 };
             })
@@ -178,6 +192,13 @@ public class FuelLoadService(
             LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
             LoadCheckRules.ToResponses(checks)));
     }
+
+    private static LoadCheckValueOrigin OriginOf(VehicleValueSource source) => source switch
+    {
+        VehicleValueSource.Catalog => LoadCheckValueOrigin.Catalog,
+        VehicleValueSource.Adjusted => LoadCheckValueOrigin.Adjusted,
+        _ => throw new ArgumentOutOfRangeException(nameof(source)),
+    };
 
     private sealed class Errors
     {

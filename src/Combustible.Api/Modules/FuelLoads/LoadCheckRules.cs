@@ -4,7 +4,9 @@ public record LoadCheckResponse(
     LoadControl Control,
     LoadCheckResult Result,
     LoadCheckSeverity? Severity,
-    string? Reason);
+    string? Reason,
+    string? Formula,
+    IReadOnlyList<LoadCheckValue> Values);
 
 public static class LoadCheckRules
 {
@@ -23,6 +25,6 @@ public static class LoadCheckRules
     public static List<LoadCheckResponse> ToResponses(IEnumerable<LoadCheck> checks) =>
         checks
             .OrderBy(c => c.Control)
-            .Select(c => new LoadCheckResponse(c.Control, c.Result, c.Severity, c.Reason))
+            .Select(c => new LoadCheckResponse(c.Control, c.Result, c.Severity, c.Reason, c.Formula, c.Values ?? []))
             .ToList();
 }
