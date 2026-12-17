@@ -8,6 +8,7 @@ namespace Combustible.Api.Modules.Fleet.Vehicles;
 /// <summary>Effective tank, performance and km per day of a vehicle, used by the fuel load controls.</summary>
 public sealed record VehicleSpecs(
     Guid VehicleId,
+    Guid FuelTypeId,
     decimal TankLiters,
     VehicleValueSource TankSource,
     decimal CombinedKmPerLiter,
@@ -27,6 +28,7 @@ public class VehicleSpecsService(AppDbContext db, CompanySettingsService company
             {
                 v.Id,
                 v.CompanyId,
+                v.FuelTypeId,
                 v.TankLiters,
                 v.TankLitersAdjusted,
                 v.CombinedKmPerLiter,
@@ -43,6 +45,7 @@ public class VehicleSpecsService(AppDbContext db, CompanySettingsService company
         var defaultKmPerDay = (await companySettings.GetAsync(vehicle.CompanyId, cancellationToken)).DefaultKmPerDay;
         return new VehicleSpecs(
             vehicle.Id,
+            vehicle.FuelTypeId,
             vehicle.TankLiters,
             vehicle.TankLitersAdjusted ? VehicleValueSource.Adjusted : VehicleValueSource.Catalog,
             vehicle.CombinedKmPerLiter,

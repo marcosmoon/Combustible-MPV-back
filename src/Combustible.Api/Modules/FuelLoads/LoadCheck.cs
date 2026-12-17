@@ -27,6 +27,9 @@ public enum LoadCheckValueOrigin
     Adjusted,
     Ticket,
     Calculated,
+    Station,
+    Zone,
+    ClientSettings,
 }
 
 /// <summary>One value a control used (name, amount, unit and origin), saved with the check so history never changes.</summary>

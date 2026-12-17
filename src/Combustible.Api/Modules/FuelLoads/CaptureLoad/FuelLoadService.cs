@@ -4,8 +4,10 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
+using Combustible.Api.Modules.StationsAndPrices.Lookup;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +18,8 @@ public class FuelLoadService(
     AppDbContext db,
     DriverLookup driverLookup,
     VehicleSpecsService vehicleSpecs,
+    PriceLookup priceLookup,
+    CompanySettingsService companySettings,
     ICurrentUser currentUser,
     TimeProvider timeProvider)
 {
@@ -147,12 +151,20 @@ public class FuelLoadService(
         var specs = load.VehicleId is { } vehicleId
             ? await vehicleSpecs.GetAsync(vehicleId, cancellationToken)
             : null;
+        var reference = specs is null
+            ? null
+            : await priceLookup.GetReferenceAsync(load.FuelStationId, specs.FuelTypeId, load.LoadDate, cancellationToken);
+        var settings = await companySettings.GetAsync(companyId, cancellationToken);
         var input = new ControlInput(
             load.DriverId,
             load.VehicleId,
             load.Liters,
             specs?.TankLiters,
-            specs is null ? null : OriginOf(specs.TankSource));
+            specs is null ? null : OriginOf(specs.TankSource),
+            load.PricePerLiter,
+            reference?.Price,
+            reference is null ? null : OriginOf(reference.Origin),
+            settings.PriceTolerancePercent);
         var checks = LoadCheckRules.Controls
             .Select(control =>
             {
@@ -198,6 +210,13 @@ public class FuelLoadService(
         VehicleValueSource.Catalog => LoadCheckValueOrigin.Catalog,
         VehicleValueSource.Adjusted => LoadCheckValueOrigin.Adjusted,
         _ => throw new ArgumentOutOfRangeException(nameof(source)),
+    };
+
+    private static LoadCheckValueOrigin OriginOf(PriceReferenceOrigin origin) => origin switch
+    {
+        PriceReferenceOrigin.Station => LoadCheckValueOrigin.Station,
+        PriceReferenceOrigin.Zone => LoadCheckValueOrigin.Zone,
+        _ => throw new ArgumentOutOfRangeException(nameof(origin)),
     };
 
     private sealed class Errors

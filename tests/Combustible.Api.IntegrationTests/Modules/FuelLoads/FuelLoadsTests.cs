@@ -13,6 +13,7 @@ using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.FuelLoads.CaptureLoad;
+using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.States;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
@@ -535,7 +536,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Capture_WithDriverAndVehicle_NeverShowsTheLoadAsPassedWhileControlsTwoAndThreeAreUnavailable()
+    public async Task Capture_WithDriverAndVehicle_NeverShowsTheLoadAsPassedWhileControlThreeIsUnavailable()
     {
         await SetUpDriverWithVehicleAsync();
 
@@ -543,7 +544,133 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
         Assert.Equal(LoadCheckResult.Passed, created.Checks[0].Result);
-        Assert.All(created.Checks.Skip(1), c => Assert.Equal("Control aún no disponible.", c.Reason));
+        Assert.Equal("No hay precio de referencia para la estación ni para su zona.", created.Checks[1].Reason);
+        Assert.Equal("Control aún no disponible.", created.Checks[2].Reason);
+    }
+
+    [Fact]
+    public async Task Capture_WithPriceTenPercentOverTheStationReference_RaisesAMediumAlertWithTheStationAsReference()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
+
+        Assert.Equal(LoadCheckResult.Alert, created.Evaluation);
+        var price = created.Checks[1];
+        Assert.Equal(LoadControl.FuelPrice, price.Control);
+        Assert.Equal(LoadCheckResult.Alert, price.Result);
+        Assert.Equal(LoadCheckSeverity.Medium, price.Severity);
+        Assert.Equal("precio por litro > referencia × (1 + tolerancia)", price.Formula);
+        Assert.Equal(
+            [
+                new LoadCheckValue("Precio del ticket", 22m, "MXN/L", LoadCheckValueOrigin.Ticket),
+                new LoadCheckValue("Precio de referencia", 20m, "MXN/L", LoadCheckValueOrigin.Station),
+                new LoadCheckValue("Tolerancia de precio", 5m, "%", LoadCheckValueOrigin.ClientSettings),
+                new LoadCheckValue("Límite", 21m, "MXN/L", LoadCheckValueOrigin.Calculated),
+            ],
+            price.Values);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        Assert.Equal(price.Values, saved.Single(c => c.Control == LoadControl.FuelPrice).Values);
+    }
+
+    [Fact]
+    public async Task Capture_WithPriceEqualToTheLimit_PassesControlTwo()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 420m, 21m);
+
+        Assert.Equal(LoadCheckResult.Passed, created.Checks[1].Result);
+        Assert.Null(created.Checks[1].Severity);
+    }
+
+    [Fact]
+    public async Task Capture_WithoutStationPrice_FallsBackToTheZoneReference()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedZonePriceAsync(20m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
+
+        var price = created.Checks[1];
+        Assert.Equal(LoadCheckResult.Alert, price.Result);
+        Assert.Equal(LoadCheckSeverity.Medium, price.Severity);
+        Assert.Equal(new LoadCheckValue("Precio de referencia", 20m, "MXN/L", LoadCheckValueOrigin.Zone), price.Values[1]);
+    }
+
+    [Fact]
+    public async Task Capture_WithoutAnyReference_LeavesControlTwoNotEvaluatedWithItsReason()
+    {
+        await SetUpDriverWithVehicleAsync();
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
+
+        var price = created.Checks[1];
+        Assert.Equal(LoadCheckResult.NotEvaluated, price.Result);
+        Assert.Equal("No hay precio de referencia para la estación ni para su zona.", price.Reason);
+        Assert.Empty(price.Values);
+        Assert.Null(price.Formula);
+    }
+
+    [Fact]
+    public async Task Capture_UsesTheReferenceOfTheLoadDateNotTheLatestOne()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m, Today.AddDays(-3));
+        await SeedStationPriceAsync(station.Id, 30m, Today.AddDays(-1));
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-2), 440m, 22m);
+
+        Assert.Equal(LoadCheckResult.Alert, created.Checks[1].Result);
+        Assert.Equal(20m, created.Checks[1].Values[1].Value);
+    }
+
+    [Fact]
+    public async Task Capture_UsesTheToleranceOfTheClient()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m);
+        await UpdatePriceToleranceAsync(companyA.Id, 20m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
+
+        Assert.Equal(LoadCheckResult.Passed, created.Checks[1].Result);
+        Assert.Equal(new LoadCheckValue("Tolerancia de precio", 20m, "%", LoadCheckValueOrigin.ClientSettings), created.Checks[1].Values[2]);
+        Assert.Equal(24m, created.Checks[1].Values[3].Value);
+    }
+
+    [Fact]
+    public async Task Capture_ChangingTheToleranceOrTheCnePriceLaterDoesNotChangeEarlierLoads()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m);
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
+
+        await UpdatePriceToleranceAsync(companyA.Id, 50m);
+        await SeedStationPriceAsync(station.Id, 40m, Today, hour: 9);
+
+        var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+        Assert.Equal(LoadCheckResult.Alert, listed.Evaluation);
+        Assert.Equal(LoadCheckResult.Alert, listed.Checks[1].Result);
+        Assert.Equal(created.Checks[1].Values, listed.Checks[1].Values);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        Assert.Equal(created.Checks[1].Values, saved.Single(c => c.Control == LoadControl.FuelPrice).Values);
+    }
+
+    [Fact]
+    public async Task Capture_PriceAlertOfOneCompanyIsNotVisibleToTheOther()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m);
+        await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
+
+        var fromCompanyB = await CaptureInCompanyBAsync("QR0001");
+
+        Assert.All(fromCompanyB.Checks, c => Assert.Equal("La tarjeta no pertenece a ningún conductor.", c.Reason));
+        Assert.Empty(await QueryForCompanyAsync(companyB.Id, db => db.Set<LoadCheck>().Where(c => c.Result == LoadCheckResult.Alert).ToListAsync()));
+        Assert.DoesNotContain((await ListAsync(companyB.Id, "?onlyAlerts=true")).Items, l => l.Evaluation == LoadCheckResult.Alert);
     }
 
     [Fact]
@@ -710,6 +837,42 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
         return vehicle;
     }
+
+    private Task SeedStationPriceAsync(Guid stationId, decimal price, DateOnly? day = null, int hour = 8) =>
+        QueryAsync(async db =>
+        {
+            db.Add(new FuelPrice
+            {
+                Id = Guid.NewGuid(),
+                FuelStationId = stationId,
+                FuelTypeId = FuelType.MagnaId,
+                Price = price,
+                EffectiveAt = MexicoTime.EndOfDay((day ?? Today).AddDays(-1)).AddHours(hour),
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+    private Task SeedZonePriceAsync(decimal price) =>
+        QueryAsync(async db =>
+        {
+            db.Add(new ReferencePrice
+            {
+                Id = Guid.NewGuid(),
+                StateId = stateId,
+                FuelTypeId = FuelType.MagnaId,
+                CutoffDate = Today,
+                Price = price,
+                StationCount = 3,
+                Origin = ReferencePriceOrigin.CneCalculated,
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+    private async Task UpdatePriceToleranceAsync(Guid clientId, decimal percent) =>
+        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = 20m, priceTolerancePercent = percent, defaultKmPerDay = 120m }))
+            .EnsureSuccessStatusCode();
 
     private async Task AdjustTankAsync(Guid vehicleId, decimal tankLiters) =>
         (await SendAsync(
