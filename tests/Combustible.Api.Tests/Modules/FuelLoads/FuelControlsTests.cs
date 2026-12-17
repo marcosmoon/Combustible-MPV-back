@@ -36,12 +36,13 @@ public class FuelControlsTests
     }
 
     [Fact]
-    public void ExpectedConsumption_WithDriverAndVehicle_IsNotEvaluatedBecauseTheControlIsNotAvailableYet()
+    public void ExpectedConsumption_WithDriverAndVehicleButNoPreviousLoad_IsNotEvaluatedAsFirstLoad()
     {
         var outcome = FuelControls.Check(LoadControl.ExpectedConsumption, Complete);
 
         Assert.Equal(LoadCheckResult.NotEvaluated, outcome.Result);
-        Assert.Equal("Control aún no disponible.", outcome.Reason);
+        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", outcome.Reason);
+        Assert.Null(outcome.Values);
     }
 
     [Fact]
@@ -225,5 +226,114 @@ public class FuelControlsTests
 
         Assert.Equal("La tarjeta no pertenece a ningún conductor.", withoutDriver.Reason);
         Assert.Equal("El conductor no tiene vehículo habitual.", withoutVehicle.Reason);
+    }
+
+    private static readonly DateOnly Day = new(2026, 3, 1);
+
+    private static ControlInput WithConsumption(
+        decimal groupLiters,
+        DateOnly? previous,
+        decimal tolerance = 20m,
+        LoadCheckValueOrigin kmPerDayOrigin = LoadCheckValueOrigin.CompanyDefault,
+        decimal kmPerDay = 120m,
+        decimal kmPerLiter = 15m) =>
+        new(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            LoadDate: Day,
+            PreviousLoadDate: previous,
+            GroupLiters: groupLiters,
+            KmPerDay: kmPerDay,
+            KmPerDayOrigin: kmPerDayOrigin,
+            KmPerLiter: kmPerLiter,
+            KmPerLiterOrigin: LoadCheckValueOrigin.Catalog,
+            PerformanceTolerancePercent: tolerance);
+
+    [Fact]
+    public void ExpectedConsumption_AboveTheLimit_IsAMediumAlertWithAllValuesAndOrigins()
+    {
+        var outcome = FuelControls.CheckExpectedConsumption(WithConsumption(19.21m, Day.AddDays(-2)));
+
+        Assert.Equal(LoadCheckResult.Alert, outcome.Result);
+        Assert.Equal(LoadCheckSeverity.Medium, outcome.Severity);
+        Assert.Null(outcome.Reason);
+        Assert.Equal("litros del día > litros esperados × (1 + tolerancia)", outcome.Formula);
+        Assert.Equal(
+            [
+                new LoadCheckValue("Litros cargados del día", 19.21m, "L", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Días desde la carga anterior", 2m, "días", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Km por día", 120m, "km/día", LoadCheckValueOrigin.CompanyDefault),
+                new LoadCheckValue("Rendimiento", 15m, "km/L", LoadCheckValueOrigin.Catalog),
+                new LoadCheckValue("Litros esperados", 16m, "L", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Tolerancia de rendimiento", 20m, "%", LoadCheckValueOrigin.ClientSettings),
+                new LoadCheckValue("Límite", 19.2m, "L", LoadCheckValueOrigin.Calculated),
+            ],
+            outcome.Values);
+    }
+
+    [Theory]
+    [InlineData(19.2)]
+    [InlineData(10)]
+    public void ExpectedConsumption_AtOrBelowTheLimit_Passes(double liters)
+    {
+        var outcome = FuelControls.CheckExpectedConsumption(WithConsumption((decimal)liters, Day.AddDays(-2)));
+
+        Assert.Equal(LoadCheckResult.Passed, outcome.Result);
+        Assert.Null(outcome.Severity);
+        Assert.Null(outcome.Reason);
+        Assert.Equal(7, outcome.Values!.Count);
+    }
+
+    [Fact]
+    public void ExpectedConsumption_WithAVehicleKmPerDay_UsesItAndReportsTheVehicleOrigin()
+    {
+        var outcome = FuelControls.CheckExpectedConsumption(
+            WithConsumption(10m, Day.AddDays(-2), kmPerDayOrigin: LoadCheckValueOrigin.Vehicle, kmPerDay: 60m));
+
+        Assert.Equal(LoadCheckResult.Alert, outcome.Result);
+        Assert.Equal(new LoadCheckValue("Km por día", 60m, "km/día", LoadCheckValueOrigin.Vehicle), outcome.Values![2]);
+        Assert.Equal(8m, outcome.Values[4].Value);
+        Assert.Equal(9.6m, outcome.Values[6].Value);
+    }
+
+    [Fact]
+    public void ExpectedConsumption_RoundsExpectedAndLimitToTwoDecimals()
+    {
+        // 3 days × 100 km ÷ 7 km/L = 42.857... → 42.86; limit 42.86 × 1.1 = 47.146 → 47.15.
+        var outcome = FuelControls.CheckExpectedConsumption(
+            WithConsumption(47.15m, Day.AddDays(-3), tolerance: 10m, kmPerDay: 100m, kmPerLiter: 7m));
+
+        Assert.Equal(42.86m, outcome.Values![4].Value);
+        Assert.Equal(47.15m, outcome.Values[6].Value);
+        Assert.Equal(LoadCheckResult.Passed, outcome.Result);
+    }
+
+    [Fact]
+    public void ExpectedConsumption_CountsCalendarDaysAcrossMonths()
+    {
+        var outcome = FuelControls.CheckExpectedConsumption(WithConsumption(1m, new DateOnly(2026, 1, 30)));
+
+        Assert.Equal(30m, outcome.Values![1].Value);
+    }
+
+    [Fact]
+    public void ExpectedConsumption_WithoutPerformance_IsNotEvaluatedWithItsReason()
+    {
+        var input = WithConsumption(10m, Day.AddDays(-2)) with { KmPerLiter = null, KmPerLiterOrigin = null };
+
+        var outcome = FuelControls.CheckExpectedConsumption(input);
+
+        Assert.Equal(LoadCheckResult.NotEvaluated, outcome.Result);
+        Assert.Equal(FuelControls.NoPerformanceReason, outcome.Reason);
+    }
+
+    [Fact]
+    public void ExpectedConsumption_WithoutDriverOrVehicle_KeepsTheExistingReasonsEvenWithAPreviousLoad()
+    {
+        var noDriver = WithConsumption(10m, Day.AddDays(-2)) with { DriverId = null, VehicleId = null };
+        var noVehicle = WithConsumption(10m, Day.AddDays(-2)) with { VehicleId = null };
+
+        Assert.Equal(FuelControls.NoDriverReason, FuelControls.CheckExpectedConsumption(noDriver).Reason);
+        Assert.Equal(FuelControls.NoVehicleReason, FuelControls.CheckExpectedConsumption(noVehicle).Reason);
     }
 }
