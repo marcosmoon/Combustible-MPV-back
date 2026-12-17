@@ -134,6 +134,12 @@ public class FuelLoadService(
             ? null
             : await priceLookup.GetReferenceAsync(load.FuelStationId, specs.FuelTypeId, load.LoadDate, cancellationToken);
         var settings = await companySettings.GetAsync(companyId, cancellationToken);
+        var previousLoadDate = load.VehicleId is { } previousVehicleId
+            ? await vehicleSequence.PreviousLoadDateAsync(
+                previousVehicleId,
+                new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id),
+                cancellationToken)
+            : null;
         var input = new ControlInput(
             load.DriverId,
             load.VehicleId,
@@ -143,36 +149,42 @@ public class FuelLoadService(
             load.PricePerLiter,
             reference?.Price,
             reference is null ? null : OriginOf(reference.Origin),
-            settings.PriceTolerancePercent);
-        var checks = LoadCheckRules.Controls
-            .Where(control => control is LoadControl.TankCapacity or LoadControl.FuelPrice)
-            .Select(control =>
-            {
-                var outcome = FuelControls.Check(control, input);
-                return new LoadCheck
-                {
-                    Id = Guid.NewGuid(),
-                    CompanyId = companyId,
-                    FuelLoadId = load.Id,
-                    Control = control,
-                    Result = outcome.Result,
-                    Severity = outcome.Severity,
-                    Reason = outcome.Reason,
-                    Formula = outcome.Formula,
-                    Values = outcome.Values,
-                    CreatedAt = load.CreatedAt,
-                };
-            })
-            .ToList();
+            settings.PriceTolerancePercent,
+            LoadDate: load.LoadDate,
+            PreviousLoadDate: previousLoadDate,
+            KmPerDay: specs?.KmPerDay,
+            KmPerDayOrigin: specs is null ? null : OriginOf(specs.KmPerDaySource),
+            KmPerLiter: specs?.CombinedKmPerLiter,
+            KmPerLiterOrigin: specs is null ? null : OriginOf(specs.PerformanceSource),
+            FaceMatch: load.FaceMatch,
+            GpsOnStation: load.GpsOnStation,
+            OdometerPhoto: load.OdometerPhoto,
+            Amount: load.Amount,
+            RouteKm: load.RouteKm,
+            CapMarginPercent: settings.CapMarginPercent,
+            DefaultDistanceKm: settings.DefaultDistanceKm);
+
+        // Pre-authorization first: a blocking alert leaves the load unauthorized and it is not reconciled.
+        var preOutcomes = LoadCheckRules.PreAuthorizationControls.ToDictionary(control => control, control => FuelControls.Check(control, input));
+        load.Authorization = LoadCheckRules.Authorize(preOutcomes, settings);
+        var authorized = load.Authorization == LoadAuthorization.Authorized;
+        var checks = preOutcomes.Select(o => NewCheck(load, o.Key, o.Value)).ToList();
+        checks.AddRange(LoadCheckRules.ReconciliationControls
+            .Where(control => !authorized || control is LoadControl.TankCapacity or LoadControl.FuelPrice)
+            .Select(control => NewCheck(
+                load,
+                control,
+                authorized ? FuelControls.Check(control, input) : ControlOutcome.NotEvaluated(LoadCheckRules.UnauthorizedReason))));
         db.AddRange(checks);
 
         // Control 3 groups by vehicle and day, so saving this load can change the result of other loads: the
         // group of this day and the next group (whose previous load day may have moved). The odometer, yield and
         // splitting controls also depend on the neighbours: this load, the next one and the ones inside the splitting
-        // window are re-evaluated. Everything commits together. A preview runs the same steps and rolls the transaction back.
+        // window are re-evaluated. An unauthorized load is outside every sequence, so nothing is re-evaluated for it.
+        // Everything commits together. A preview runs the same steps and rolls the transaction back.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
-        if (load.VehicleId is { } loadVehicleId)
+        if (authorized && load.VehicleId is { } loadVehicleId)
         {
             await expectedConsumption.ReevaluateAroundAsync(loadVehicleId, load.LoadDate, cancellationToken);
             await vehicleSequence.ReevaluateAroundAsync(
@@ -180,14 +192,14 @@ public class FuelLoadService(
                 new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id),
                 cancellationToken);
         }
-        else
+        else if (authorized)
         {
             db.AddRange(NotEvaluatedChecks(load, input));
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        checks = await db.Set<LoadCheck>().AsNoTracking().Where(c => c.FuelLoadId == load.Id).ToListAsync(cancellationToken);
-        var response = ToResponse(load, stationName, resolution, checks);
+        var savedChecks = await db.Set<LoadCheck>().AsNoTracking().Where(c => c.FuelLoadId == load.Id).ToListAsync(cancellationToken);
+        var response = ToResponse(load, stationName, resolution, savedChecks);
 
         if (persist)
         {
@@ -222,6 +234,7 @@ public class FuelLoadService(
         load.FaceMatch,
         load.GpsOnStation,
         load.OdometerPhoto,
+        load.Authorization,
         load.DriverId,
         resolution.DriverName,
         load.VehicleId,
@@ -477,31 +490,36 @@ public class FuelLoadService(
 
     /// <summary>A load without vehicle has no sequence: every control that is not evaluated at capture is NotEvaluated.</summary>
     private static List<LoadCheck> NotEvaluatedChecks(FuelLoad load, ControlInput input) =>
-        LoadCheckRules.Controls
+        LoadCheckRules.ReconciliationControls
             .Where(control => control is not (LoadControl.TankCapacity or LoadControl.FuelPrice))
-            .Select(control =>
-            {
-                var outcome = FuelControls.Check(control, input);
-                return new LoadCheck
-                {
-                    Id = Guid.NewGuid(),
-                    CompanyId = load.CompanyId,
-                    FuelLoadId = load.Id,
-                    Control = control,
-                    Result = outcome.Result,
-                    Severity = outcome.Severity,
-                    Reason = outcome.Reason,
-                    Formula = outcome.Formula,
-                    Values = outcome.Values,
-                    CreatedAt = load.CreatedAt,
-                };
-            })
+            .Select(control => NewCheck(load, control, FuelControls.Check(control, input)))
             .ToList();
+
+    private static LoadCheck NewCheck(FuelLoad load, LoadControl control, ControlOutcome outcome) => new()
+    {
+        Id = Guid.NewGuid(),
+        CompanyId = load.CompanyId,
+        FuelLoadId = load.Id,
+        Control = control,
+        Result = outcome.Result,
+        Severity = outcome.Severity,
+        Reason = outcome.Reason,
+        Formula = outcome.Formula,
+        Values = outcome.Values,
+        CreatedAt = load.CreatedAt,
+    };
 
     private static LoadCheckValueOrigin OriginOf(VehicleValueSource source) => source switch
     {
         VehicleValueSource.Catalog => LoadCheckValueOrigin.Catalog,
         VehicleValueSource.Adjusted => LoadCheckValueOrigin.Adjusted,
+        _ => throw new ArgumentOutOfRangeException(nameof(source)),
+    };
+
+    private static LoadCheckValueOrigin OriginOf(VehicleKmPerDaySource source) => source switch
+    {
+        VehicleKmPerDaySource.Vehicle => LoadCheckValueOrigin.Vehicle,
+        VehicleKmPerDaySource.CompanyDefault => LoadCheckValueOrigin.CompanyDefault,
         _ => throw new ArgumentOutOfRangeException(nameof(source)),
     };
 

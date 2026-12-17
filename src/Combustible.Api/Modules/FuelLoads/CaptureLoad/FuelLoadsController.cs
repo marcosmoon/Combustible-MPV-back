@@ -19,6 +19,7 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
     public async Task<ActionResult<PagedResponse<FuelLoadResponse>>> List(
         Guid? vehicleId,
         bool onlyAlerts = false,
+        LoadAuthorization? authorization = null,
         int page = 1,
         int pageSize = 20,
         CancellationToken cancellationToken = default)
@@ -29,7 +30,7 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
             return problem;
         }
 
-        var outcome = await listService.ListAsync(vehicleId, onlyAlerts, page, pageSize, cancellationToken);
+        var outcome = await listService.ListAsync(vehicleId, onlyAlerts, authorization, page, pageSize, cancellationToken);
         return outcome.Status == OutcomeStatus.NotFound
             ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Vehículo no encontrado", detail: outcome.Message)
             : Ok(outcome.Value);

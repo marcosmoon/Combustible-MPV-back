@@ -1,5 +1,11 @@
 namespace Combustible.Api.Modules.FuelLoads;
 
+public enum LoadAuthorization
+{
+    Authorized,
+    Unauthorized,
+}
+
 /// <summary>A fuel load captured by a dispatcher, as the card voucher reports it.</summary>
 public class FuelLoad
 {
@@ -47,6 +53,9 @@ public class FuelLoad
     public bool GpsOnStation { get; init; }
 
     public bool OdometerPhoto { get; init; }
+
+    /// <summary>Unauthorized when a blocking pre-authorization control alerted; such a load is not reconciled.</summary>
+    public LoadAuthorization Authorization { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }
 

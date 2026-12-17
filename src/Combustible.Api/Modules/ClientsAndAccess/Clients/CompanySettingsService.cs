@@ -11,7 +11,13 @@ public sealed record CompanySettings(
     decimal DefaultKmPerDay,
     decimal SplittingWindowHours,
     int RestrictedHoursStart,
-    int RestrictedHoursEnd);
+    int RestrictedHoursEnd,
+    decimal CapMarginPercent,
+    decimal DefaultDistanceKm,
+    ControlMode IdentityMode,
+    ControlMode AmountCapMode,
+    ControlMode GpsMode,
+    ControlMode OdometerPhotoMode);
 
 /// <summary>Public read of the client parameters used by Fleet and FuelLoads.</summary>
 public class CompanySettingsService(AppDbContext db)
@@ -27,6 +33,12 @@ public class CompanySettingsService(AppDbContext db)
                 settings.DefaultKmPerDay,
                 settings.SplittingWindowHours,
                 settings.RestrictedHoursStart,
-                settings.RestrictedHoursEnd))
+                settings.RestrictedHoursEnd,
+                settings.CapMarginPercent,
+                settings.DefaultDistanceKm,
+                settings.IdentityMode,
+                settings.AmountCapMode,
+                settings.GpsMode,
+                settings.OdometerPhotoMode))
             .SingleAsync(cancellationToken);
 }

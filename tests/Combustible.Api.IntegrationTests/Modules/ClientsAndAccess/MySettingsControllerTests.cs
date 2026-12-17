@@ -10,7 +10,7 @@ namespace Combustible.Api.IntegrationTests.Modules.ClientsAndAccess;
 [Collection(IntegrationCollection.Name)]
 public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     public Task InitializeAsync() => factory.ResetClientDataAsync();
 
@@ -83,7 +83,7 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var update = await client.PutAsJsonAsync(
             $"/api/clients/{company.Id}/settings",
-            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
+            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
         update.EnsureSuccessStatusCode();
 
         var response = await GetAsync(client, company.Id);
@@ -102,7 +102,7 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         var companyB = await ActivateAsync(client, "empresa-b", "Empresa B", performance: 20m, price: 5m, km: 120m);
         (await client.PutAsJsonAsync(
             $"/api/clients/{companyA.Id}/settings",
-            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 4.5m, restrictedHoursStart = 20, restrictedHoursEnd = 5 }))
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 4.5m, restrictedHoursStart = 20, restrictedHoursEnd = 5, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
             .EnsureSuccessStatusCode();
 
         var settingsA = (await (await GetAsync(client, companyA.Id)).Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -129,6 +129,46 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         var settings = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
         Assert.Equal(companyA.Id, settings.ClientId);
         Assert.Equal((2m, 22, 6), (settings.SplittingWindowHours, settings.RestrictedHoursStart, settings.RestrictedHoursEnd));
+    }
+
+    [Fact]
+    public async Task Get_AsADispatcher_ReturnsTheAmountCapParametersAndTheModesOfItsCompany()
+    {
+        var superadmin = factory.CreateClient();
+        var companyA = await ActivateAsync(superadmin, "empresa-a", "Empresa A", performance: 8m, price: 4m, km: 150m);
+        var companyB = await ActivateAsync(superadmin, "empresa-b", "Empresa B", performance: 30m, price: 9m, km: 90m);
+        (await superadmin.PutAsJsonAsync(
+            $"/api/clients/{companyA.Id}/settings",
+            new
+            {
+                performanceTolerancePercent = 8m,
+                priceTolerancePercent = 4m,
+                defaultKmPerDay = 150m,
+                splittingWindowHours = 2m,
+                restrictedHoursStart = 22,
+                restrictedHoursEnd = 6,
+                capMarginPercent = 30m,
+                defaultDistanceKm = 200m,
+                identityMode = "Informative",
+                amountCapMode = "Informative",
+                gpsMode = "Blocking",
+                odometerPhotoMode = "Blocking",
+            })).EnsureSuccessStatusCode();
+        (await superadmin.PostAsJsonAsync(
+            $"/api/clients/{companyA.Id}/users",
+            new { email = "ana@empresa-a.mx", firstName = "Ana", lastName = "López" })).EnsureSuccessStatusCode();
+
+        var response = await GetAsync(factory.CreateDispatcherClient("kc-ana@empresa-a.mx"), companyB.Id);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var settings = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(companyA.Id, settings.ClientId);
+        Assert.Equal((30m, 200m), (settings.CapMarginPercent, settings.DefaultDistanceKm));
+        Assert.Equal(
+            (ControlMode.Informative, ControlMode.Informative, ControlMode.Blocking, ControlMode.Blocking),
+            (settings.IdentityMode, settings.AmountCapMode, settings.GpsMode, settings.OdometerPhotoMode));
+        var other = (await (await GetAsync(superadmin, companyB.Id)).Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal((15m, 120m, ControlMode.Blocking), (other.CapMarginPercent, other.DefaultDistanceKm, other.IdentityMode));
     }
 
     [Fact]
@@ -181,6 +221,12 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
                 splittingWindowHours = 2m,
                 restrictedHoursStart = 22,
                 restrictedHoursEnd = 6,
+                capMarginPercent = 15m,
+                defaultDistanceKm = 120m,
+                identityMode = "Blocking",
+                amountCapMode = "Blocking",
+                gpsMode = "Informative",
+                odometerPhotoMode = "Informative",
             });
         update.EnsureSuccessStatusCode();
 

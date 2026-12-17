@@ -37,6 +37,10 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     private const string Midnight = "00:00";
     private static readonly LoadControl[] AllControls =
     [
+        LoadControl.Identity,
+        LoadControl.Gps,
+        LoadControl.OdometerPhoto,
+        LoadControl.AmountCap,
         LoadControl.TankCapacity,
         LoadControl.FuelPrice,
         LoadControl.ExpectedConsumption,
@@ -45,6 +49,8 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         LoadControl.Splitting,
         LoadControl.Schedule,
     ];
+
+    private static readonly LoadControl[] FlagControls = [LoadControl.Identity, LoadControl.Gps, LoadControl.OdometerPhoto];
 
     private static readonly LoadControl[] CardControls = [LoadControl.TankCapacity, LoadControl.FuelPrice, LoadControl.ExpectedConsumption];
 
@@ -533,7 +539,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
 
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
-        Assert.Equal(7, saved.Count);
+        Assert.Equal(11, saved.Count);
         Assert.All(saved, c => Assert.Equal(created.Id, c.FuelLoadId));
         Assert.Equal(AllControls, created.Checks.Select(c => c.Control));
     }
@@ -544,15 +550,16 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
 
         Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
-        Assert.All(created.Checks, c => Assert.Equal(LoadCheckResult.NotEvaluated, c.Result));
+        Assert.All(created.Checks.Where(c => !FlagControls.Contains(c.Control)), c => Assert.Equal(LoadCheckResult.NotEvaluated, c.Result));
+        Assert.All(created.Checks.Where(c => FlagControls.Contains(c.Control)), c => Assert.Equal(LoadCheckResult.Passed, c.Result));
         Assert.All(
             created.Checks.Where(c => CardControls.Contains(c.Control)),
             c => Assert.Equal("La tarjeta no pertenece a ningún conductor.", c.Reason));
         Assert.All(
-            created.Checks.Where(c => !CardControls.Contains(c.Control)),
+            created.Checks.Where(c => !CardControls.Contains(c.Control) && !FlagControls.Contains(c.Control)),
             c => Assert.Equal("La carga no tiene vehículo.", c.Reason));
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
-        Assert.All(saved, c => Assert.Equal(LoadCheckResult.NotEvaluated, c.Result));
+        Assert.All(saved.Where(c => !FlagControls.Contains(c.Control)), c => Assert.Equal(LoadCheckResult.NotEvaluated, c.Result));
     }
 
     [Fact]
@@ -568,7 +575,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             created.Checks.Where(c => CardControls.Contains(c.Control)),
             c => Assert.Equal("El conductor no tiene vehículo habitual.", c.Reason));
         Assert.All(
-            created.Checks.Where(c => !CardControls.Contains(c.Control)),
+            created.Checks.Where(c => !CardControls.Contains(c.Control) && !FlagControls.Contains(c.Control)),
             c => Assert.Equal("La carga no tiene vehículo.", c.Reason));
     }
 
@@ -580,9 +587,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
 
         Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
-        Assert.Equal(LoadCheckResult.Passed, created.Checks[0].Result);
-        Assert.Equal("No hay precio de referencia para la estación ni para su zona.", created.Checks[1].Reason);
-        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", created.Checks[2].Reason);
+        Assert.Equal(LoadCheckResult.Passed, ControlOf(created, LoadControl.TankCapacity).Result);
+        Assert.Equal("No hay precio de referencia para la estación ni para su zona.", ControlOf(created, LoadControl.FuelPrice).Reason);
+        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", ControlOf(created, LoadControl.ExpectedConsumption).Reason);
     }
 
     [Fact]
@@ -594,7 +601,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
 
         Assert.Equal(LoadCheckResult.Alert, created.Evaluation);
-        var price = created.Checks[1];
+        var price = ControlOf(created, LoadControl.FuelPrice);
         Assert.Equal(LoadControl.FuelPrice, price.Control);
         Assert.Equal(LoadCheckResult.Alert, price.Result);
         Assert.Equal(LoadCheckSeverity.Medium, price.Severity);
@@ -619,8 +626,8 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 420m, 21m);
 
-        Assert.Equal(LoadCheckResult.Passed, created.Checks[1].Result);
-        Assert.Null(created.Checks[1].Severity);
+        Assert.Equal(LoadCheckResult.Passed, ControlOf(created, LoadControl.FuelPrice).Result);
+        Assert.Null(ControlOf(created, LoadControl.FuelPrice).Severity);
     }
 
     [Fact]
@@ -631,7 +638,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
 
-        var price = created.Checks[1];
+        var price = ControlOf(created, LoadControl.FuelPrice);
         Assert.Equal(LoadCheckResult.Alert, price.Result);
         Assert.Equal(LoadCheckSeverity.Medium, price.Severity);
         Assert.Equal(new LoadCheckValue("Precio de referencia", 20m, "MXN/L", LoadCheckValueOrigin.Zone), price.Values[1]);
@@ -644,7 +651,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
 
-        var price = created.Checks[1];
+        var price = ControlOf(created, LoadControl.FuelPrice);
         Assert.Equal(LoadCheckResult.NotEvaluated, price.Result);
         Assert.Equal("No hay precio de referencia para la estación ni para su zona.", price.Reason);
         Assert.Empty(price.Values);
@@ -660,8 +667,8 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-2), 440m, 22m);
 
-        Assert.Equal(LoadCheckResult.Alert, created.Checks[1].Result);
-        Assert.Equal(20m, created.Checks[1].Values[1].Value);
+        Assert.Equal(LoadCheckResult.Alert, ControlOf(created, LoadControl.FuelPrice).Result);
+        Assert.Equal(20m, ControlOf(created, LoadControl.FuelPrice).Values[1].Value);
     }
 
     [Fact]
@@ -673,9 +680,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 440m, 22m);
 
-        Assert.Equal(LoadCheckResult.Passed, created.Checks[1].Result);
-        Assert.Equal(new LoadCheckValue("Tolerancia de precio", 20m, "%", LoadCheckValueOrigin.ClientSettings), created.Checks[1].Values[2]);
-        Assert.Equal(24m, created.Checks[1].Values[3].Value);
+        Assert.Equal(LoadCheckResult.Passed, ControlOf(created, LoadControl.FuelPrice).Result);
+        Assert.Equal(new LoadCheckValue("Tolerancia de precio", 20m, "%", LoadCheckValueOrigin.ClientSettings), ControlOf(created, LoadControl.FuelPrice).Values[2]);
+        Assert.Equal(24m, ControlOf(created, LoadControl.FuelPrice).Values[3].Value);
     }
 
     [Fact]
@@ -690,10 +697,10 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
         Assert.Equal(LoadCheckResult.Alert, listed.Evaluation);
-        Assert.Equal(LoadCheckResult.Alert, listed.Checks[1].Result);
-        Assert.Equal(created.Checks[1].Values, listed.Checks[1].Values);
+        Assert.Equal(LoadCheckResult.Alert, ControlOf(listed, LoadControl.FuelPrice).Result);
+        Assert.Equal(ControlOf(created, LoadControl.FuelPrice).Values, ControlOf(listed, LoadControl.FuelPrice).Values);
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
-        Assert.Equal(created.Checks[1].Values, saved.Single(c => c.Control == LoadControl.FuelPrice).Values);
+        Assert.Equal(ControlOf(created, LoadControl.FuelPrice).Values, saved.Single(c => c.Control == LoadControl.FuelPrice).Values);
     }
 
     [Fact]
@@ -721,7 +728,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         Assert.Equal(80m, created.Liters);
         Assert.Equal(LoadCheckResult.Alert, created.Evaluation);
-        var tank = created.Checks[0];
+        var tank = ControlOf(created, LoadControl.TankCapacity);
         Assert.Equal(LoadControl.TankCapacity, tank.Control);
         Assert.Equal(LoadCheckResult.Alert, tank.Result);
         Assert.Equal(LoadCheckSeverity.Critical, tank.Severity);
@@ -738,8 +745,8 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(tank.Values, savedTank.Values);
         var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
         Assert.Equal(LoadCheckResult.Alert, listed.Evaluation);
-        Assert.Equal(tank.Values, listed.Checks[0].Values);
-        Assert.Equal(tank.Formula, listed.Checks[0].Formula);
+        Assert.Equal(tank.Values, ControlOf(listed, LoadControl.TankCapacity).Values);
+        Assert.Equal(tank.Formula, ControlOf(listed, LoadControl.TankCapacity).Formula);
     }
 
     [Fact]
@@ -750,9 +757,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 1025m, 25m);
 
         Assert.Equal(41m, created.Liters);
-        Assert.Equal(LoadCheckResult.Passed, created.Checks[0].Result);
-        Assert.Null(created.Checks[0].Severity);
-        Assert.Equal(2, created.Checks[0].Values.Count);
+        Assert.Equal(LoadCheckResult.Passed, ControlOf(created, LoadControl.TankCapacity).Result);
+        Assert.Null(ControlOf(created, LoadControl.TankCapacity).Severity);
+        Assert.Equal(2, ControlOf(created, LoadControl.TankCapacity).Values.Count);
         Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
     }
 
@@ -765,7 +772,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 1250m, 25m);
 
         Assert.Equal(50m, created.Liters);
-        var tank = created.Checks[0];
+        var tank = ControlOf(created, LoadControl.TankCapacity);
         Assert.Equal(LoadCheckResult.Passed, tank.Result);
         Assert.Equal(new LoadCheckValue("Capacidad del tanque", 60m, "L", LoadCheckValueOrigin.Adjusted), tank.Values[1]);
     }
@@ -780,9 +787,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
         Assert.Equal(LoadCheckResult.Alert, listed.Evaluation);
-        Assert.Equal(created.Checks[0].Values, listed.Checks[0].Values);
-        Assert.Equal(41m, listed.Checks[0].Values[1].Value);
-        Assert.Equal(LoadCheckValueOrigin.Catalog, listed.Checks[0].Values[1].Origin);
+        Assert.Equal(ControlOf(created, LoadControl.TankCapacity).Values, ControlOf(listed, LoadControl.TankCapacity).Values);
+        Assert.Equal(41m, ControlOf(listed, LoadControl.TankCapacity).Values[1].Value);
+        Assert.Equal(LoadCheckValueOrigin.Catalog, ControlOf(listed, LoadControl.TankCapacity).Values[1].Origin);
     }
 
     [Fact]
@@ -790,7 +797,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     {
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 2000m, 25m);
 
-        Assert.All(created.Checks, c =>
+        Assert.All(created.Checks.Where(c => !FlagControls.Contains(c.Control)), c =>
         {
             Assert.Null(c.Formula);
             Assert.Empty(c.Values);
@@ -851,7 +858,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(created.Evaluation, row.Evaluation);
         Assert.Equal(LoadCheckResult.NotEvaluated, row.Evaluation);
         Assert.Equal(AllControls, row.Checks.Select(c => c.Control));
-        Assert.All(row.Checks, c => Assert.False(string.IsNullOrWhiteSpace(c.Reason)));
+        Assert.All(row.Checks.Where(c => !FlagControls.Contains(c.Control)), c => Assert.False(string.IsNullOrWhiteSpace(c.Reason)));
     }
 
     [Fact]
@@ -863,7 +870,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var fromCompanyA = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
 
         Assert.Empty(fromCompanyB);
-        Assert.Equal(7, fromCompanyA.Count);
+        Assert.Equal(11, fromCompanyA.Count);
         Assert.Empty((await ListAsync(companyB.Id, "")).Items);
     }
 
@@ -1058,9 +1065,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var newest = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-4), 200m, 25m);
 
         var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
-        Assert.Equal(alerted.Checks[2].Values, ExpectedConsumptionOf(listed[alerted.Id]).Values);
+        Assert.Equal(ControlOf(alerted, LoadControl.ExpectedConsumption).Values, ExpectedConsumptionOf(listed[alerted.Id]).Values);
         Assert.Equal(LoadCheckResult.Alert, ExpectedConsumptionOf(listed[alerted.Id]).Result);
-        Assert.Equal(passed.Checks[2].Values, ExpectedConsumptionOf(listed[passed.Id]).Values);
+        Assert.Equal(ControlOf(passed, LoadControl.ExpectedConsumption).Values, ExpectedConsumptionOf(listed[passed.Id]).Values);
         Assert.Equal(100m, ExpectedConsumptionOf(newest).Values[5].Value);
         Assert.Equal(4m, ExpectedConsumptionOf(newest).Values[4].Value);
     }
@@ -1078,7 +1085,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-7), 100m, 25m);
 
         var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
-        Assert.Equal(before.Checks[2].Values, ExpectedConsumptionOf(listed[before.Id]).Values);
+        Assert.Equal(ControlOf(before, LoadControl.ExpectedConsumption).Values, ExpectedConsumptionOf(listed[before.Id]).Values);
         var followingNow = ExpectedConsumptionOf(listed[following.Id]);
         Assert.Equal(12m, followingNow.Values[3].Value);
         Assert.Equal(1m, followingNow.Values[1].Value);
@@ -1613,7 +1620,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             new { tankLiters, combinedKmPerLiter = kmPerLiter, kmPerDay })).EnsureSuccessStatusCode();
 
     private async Task UpdatePerformanceToleranceAsync(Guid clientId, decimal percent) =>
-        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = percent, priceTolerancePercent = 20m, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0 }))
+        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = percent, priceTolerancePercent = 20m, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0, capMarginPercent = 15m, defaultDistanceKm = 9999.99m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
             .EnsureSuccessStatusCode();
 
     private async Task<VehicleResponse> SetUpDriverWithVehicleAsync()
@@ -1657,7 +1664,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         });
 
     private async Task UpdatePriceToleranceAsync(Guid clientId, decimal percent) =>
-        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = 20m, priceTolerancePercent = percent, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0 }))
+        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = 20m, priceTolerancePercent = percent, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0, capMarginPercent = 15m, defaultDistanceKm = 9999.99m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
             .EnsureSuccessStatusCode();
 
     private async Task AdjustTankAsync(Guid vehicleId, decimal tankLiters) =>

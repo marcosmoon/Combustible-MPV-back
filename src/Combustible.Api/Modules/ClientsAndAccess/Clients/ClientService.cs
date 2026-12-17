@@ -86,6 +86,12 @@ public class ClientService(
             SplittingWindowHours = ClientSettingsDefaults.SplittingWindowHours,
             RestrictedHoursStart = ClientSettingsDefaults.RestrictedHoursStart,
             RestrictedHoursEnd = ClientSettingsDefaults.RestrictedHoursEnd,
+            CapMarginPercent = ClientSettingsDefaults.CapMarginPercent,
+            DefaultDistanceKm = ClientSettingsDefaults.DefaultDistanceKm,
+            IdentityMode = ClientSettingsDefaults.IdentityMode,
+            AmountCapMode = ClientSettingsDefaults.AmountCapMode,
+            GpsMode = ClientSettingsDefaults.GpsMode,
+            OdometerPhotoMode = ClientSettingsDefaults.OdometerPhotoMode,
             CreatedAt = now,
             CreatedBy = currentUser.Name,
         };
@@ -119,6 +125,12 @@ public class ClientService(
                     settings.SplittingWindowHours,
                     settings.RestrictedHoursStart,
                     settings.RestrictedHoursEnd,
+                    settings.CapMarginPercent,
+                    settings.DefaultDistanceKm,
+                    settings.IdentityMode,
+                    settings.AmountCapMode,
+                    settings.GpsMode,
+                    settings.OdometerPhotoMode,
                     settings.UpdatedAt,
                     settings.UpdatedBy))
             .SingleOrDefaultAsync(cancellationToken);
@@ -155,6 +167,12 @@ public class ClientService(
         settings.SplittingWindowHours = Math.Round(request.SplittingWindowHours!.Value, decimals: 1, MidpointRounding.AwayFromZero);
         settings.RestrictedHoursStart = (byte)request.RestrictedHoursStart!.Value;
         settings.RestrictedHoursEnd = (byte)request.RestrictedHoursEnd!.Value;
+        settings.CapMarginPercent = RoundToStoredPrecision(request.CapMarginPercent!.Value);
+        settings.DefaultDistanceKm = RoundToStoredPrecision(request.DefaultDistanceKm!.Value);
+        settings.IdentityMode = request.IdentityMode!.Value;
+        settings.AmountCapMode = request.AmountCapMode!.Value;
+        settings.GpsMode = request.GpsMode!.Value;
+        settings.OdometerPhotoMode = request.OdometerPhotoMode!.Value;
         settings.UpdatedAt = timeProvider.GetUtcNow();
         settings.UpdatedBy = currentUser.Name;
         await db.SaveChangesAsync(cancellationToken);
@@ -172,6 +190,12 @@ public class ClientService(
             settings.SplittingWindowHours,
             settings.RestrictedHoursStart,
             settings.RestrictedHoursEnd,
+            settings.CapMarginPercent,
+            settings.DefaultDistanceKm,
+            settings.IdentityMode,
+            settings.AmountCapMode,
+            settings.GpsMode,
+            settings.OdometerPhotoMode,
             settings.UpdatedAt,
             settings.UpdatedBy);
 
@@ -193,11 +217,53 @@ public class ClientService(
             errors["defaultKmPerDay"] = ["Los km por día por defecto no pueden ser mayores que 999,999.99."];
         }
 
+        CheckCapMargin(errors, request.CapMarginPercent);
+        CheckDefaultDistance(errors, request.DefaultDistanceKm);
+        CheckMode(errors, "identityMode", request.IdentityMode, "identidad");
+        CheckMode(errors, "amountCapMode", request.AmountCapMode, "monto tope");
+        CheckMode(errors, "gpsMode", request.GpsMode, "presencia en la gasolinera");
+        CheckMode(errors, "odometerPhotoMode", request.OdometerPhotoMode, "foto del odómetro");
         CheckSplittingWindow(errors, request.SplittingWindowHours);
         CheckHour(errors, "restrictedHoursStart", request.RestrictedHoursStart, "el inicio");
         CheckHour(errors, "restrictedHoursEnd", request.RestrictedHoursEnd, "el fin");
 
         return errors;
+    }
+
+    private static void CheckCapMargin(Dictionary<string, string[]> errors, decimal? value)
+    {
+        if (value is not decimal margin)
+        {
+            errors["capMarginPercent"] = ["Captura el margen del monto tope."];
+        }
+        else if (RoundToStoredPrecision(margin) is < 0 or > 100)
+        {
+            errors["capMarginPercent"] = ["El margen del monto tope debe estar entre 0 y 100."];
+        }
+    }
+
+    private static void CheckDefaultDistance(Dictionary<string, string[]> errors, decimal? value)
+    {
+        if (value is not decimal distance)
+        {
+            errors["defaultDistanceKm"] = ["Captura la distancia por defecto."];
+        }
+        else if (RoundToStoredPrecision(distance) <= 0)
+        {
+            errors["defaultDistanceKm"] = ["La distancia por defecto debe ser mayor que cero."];
+        }
+        else if (RoundToStoredPrecision(distance) > ClientSettingsDefaults.MaxDefaultDistanceKm)
+        {
+            errors["defaultDistanceKm"] = ["La distancia por defecto no puede ser mayor que 9,999.99."];
+        }
+    }
+
+    private static void CheckMode(Dictionary<string, string[]> errors, string field, ControlMode? value, string label)
+    {
+        if (value is not ControlMode mode || !Enum.IsDefined(mode))
+        {
+            errors[field] = [$"Captura el modo del control de {label} (Blocking o Informative)."];
+        }
     }
 
     private static void CheckSplittingWindow(Dictionary<string, string[]> errors, decimal? value)

@@ -10,7 +10,8 @@ namespace Combustible.Api.Modules.FuelLoads.ExpectedConsumption;
 /// Evaluates control 3 per vehicle-day group: every load of the same vehicle on the same day gets the same result,
 /// computed from the day's total liters against the previous day with a load of that vehicle. It writes the
 /// <c>LoadChecks</c> rows (creating or updating them) but never saves; the caller saves in its own transaction.
-/// Loads must already be persisted so they can be found. Controls 1 and 2 are never re-evaluated.
+/// Loads must already be persisted so they can be found. Controls 1 and 2 are never re-evaluated. Unauthorized loads
+/// neither form a group nor count as the previous load day.
 /// </summary>
 public class ExpectedConsumptionEvaluator(
     AppDbContext db,
@@ -23,7 +24,7 @@ public class ExpectedConsumptionEvaluator(
         await ReevaluateDayAsync(vehicleId, date, cancellationToken);
 
         var nextDate = await db.Set<FuelLoad>()
-            .Where(l => l.VehicleId == vehicleId && l.LoadDate > date)
+            .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate > date)
             .Select(l => (DateOnly?)l.LoadDate)
             .MinAsync(cancellationToken);
         if (nextDate is { } next)
@@ -37,7 +38,7 @@ public class ExpectedConsumptionEvaluator(
     {
         var loads = await db.Set<FuelLoad>()
             .AsNoTracking()
-            .Where(l => l.VehicleId == vehicleId && l.LoadDate == date)
+            .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate == date)
             .Select(l => new { l.Id, l.CompanyId, l.DriverId, l.Liters, l.CreatedAt })
             .ToListAsync(cancellationToken);
         if (loads.Count == 0)
@@ -46,7 +47,7 @@ public class ExpectedConsumptionEvaluator(
         }
 
         var previousDate = await db.Set<FuelLoad>()
-            .Where(l => l.VehicleId == vehicleId && l.LoadDate < date)
+            .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate < date)
             .Select(l => (DateOnly?)l.LoadDate)
             .MaxAsync(cancellationToken);
         var companyId = loads[0].CompanyId;

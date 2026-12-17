@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217180958_AddOdometerYieldSplittingScheduleChecks";
+    public override string LastMigrationId => "20261217190432_AddAmountCapModesAndAuthorization";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CompanyId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("AmountCapMode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<decimal>("CapMarginPercent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -71,9 +80,28 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
 
+                b.Property<decimal>("DefaultDistanceKm")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("decimal(7,2)");
+
                 b.Property<decimal>("DefaultKmPerDay")
                     .HasPrecision(8, 2)
                     .HasColumnType("decimal(8,2)");
+
+                b.Property<string>("GpsMode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<string>("IdentityMode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<string>("OdometerPhotoMode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
 
                 b.Property<decimal>("PerformanceTolerancePercent")
                     .HasPrecision(5, 2)
@@ -104,6 +132,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("ClientSettings", t =>
                     {
+                        t.HasCheckConstraint("CK_ClientSettings_CapMarginPercent", "[CapMarginPercent] >= 0 AND [CapMarginPercent] <= 100");
+
+                        t.HasCheckConstraint("CK_ClientSettings_DefaultDistanceKm", "[DefaultDistanceKm] > 0");
+
                         t.HasCheckConstraint("CK_ClientSettings_DefaultKmPerDay", "[DefaultKmPerDay] > 0");
 
                         t.HasCheckConstraint("CK_ClientSettings_PerformanceTolerancePercent", "[PerformanceTolerancePercent] >= 0 AND [PerformanceTolerancePercent] <= 100");
@@ -423,6 +455,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("Amount")
                     .HasPrecision(12, 2)
                     .HasColumnType("decimal(12,2)");
+
+                b.Property<string>("Authorization")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
 
                 b.Property<string>("CardNumber")
                     .HasMaxLength(50)

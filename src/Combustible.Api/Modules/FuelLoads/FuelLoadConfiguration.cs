@@ -31,6 +31,7 @@ public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
         builder.Property(l => l.RouteKm).HasPrecision(7, 2);
         builder.Property(l => l.TicketUuid).HasMaxLength(36);
         builder.Property(l => l.TicketAmount).HasPrecision(10, 2);
+        builder.Property(l => l.Authorization).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(100);
 
         builder.HasIndex(l => new { l.CompanyId, l.LoadDate });
