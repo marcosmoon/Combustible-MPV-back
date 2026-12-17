@@ -1,0 +1,85 @@
+using Combustible.Api.Common.Paging;
+using Combustible.Api.Common.Results;
+using Combustible.Api.Data;
+using Combustible.Api.Modules.Fleet.Drivers;
+using Combustible.Api.Modules.Fleet.Vehicles;
+using Combustible.Api.Modules.FuelLoads.CaptureLoad;
+using Combustible.Api.Modules.StationsAndPrices.Stations;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Combustible.Api.Modules.FuelLoads.ListLoads;
+
+public class FuelLoadListService(AppDbContext db)
+{
+    private const int MaxPageSize = 100;
+
+    public async Task<Outcome<PagedResponse<FuelLoadResponse>>> ListAsync(
+        Guid? vehicleId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        if (vehicleId is { } id && !await db.Set<Vehicle>().AnyAsync(v => v.Id == id, cancellationToken))
+        {
+            return Outcome<PagedResponse<FuelLoadResponse>>.NotFound($"No existe el vehículo '{id}'.");
+        }
+
+        var query = Rows();
+        if (vehicleId is { } filterId)
+        {
+            query = query.Where(r => r.Load.VehicleId == filterId);
+        }
+
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .OrderByDescending(r => r.Load.LoadDate)
+            .ThenByDescending(r => r.Load.CreatedAt)
+            .ThenBy(r => r.Load.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return Outcome<PagedResponse<FuelLoadResponse>>.Ok(new PagedResponse<FuelLoadResponse>(
+            rows.Select(ToResponse).ToList(),
+            page,
+            pageSize,
+            total));
+    }
+
+    private static FuelLoadResponse ToResponse(Row row) => new(
+        row.Load.Id,
+        row.Load.CardNumber,
+        row.Load.FuelStationId,
+        row.StationName,
+        row.Load.LoadDate,
+        row.Load.Amount,
+        row.Load.PricePerLiter,
+        row.Load.Liters,
+        row.Load.DriverId,
+        row.DriverName,
+        row.Load.VehicleId,
+        row.VehiclePlate);
+
+    private IQueryable<Row> Rows() =>
+        from l in db.Set<FuelLoad>().AsNoTracking()
+        join s in db.Set<FuelStation>() on l.FuelStationId equals s.Id
+        join d in db.Set<Driver>() on l.DriverId equals d.Id into drivers
+        from d in drivers.DefaultIfEmpty()
+        join v in db.Set<Vehicle>() on l.VehicleId equals v.Id into vehicles
+        from v in vehicles.DefaultIfEmpty()
+        select new Row { Load = l, StationName = s.Name, DriverName = d.Name, VehiclePlate = v.Plate };
+
+    private sealed class Row
+    {
+        public required FuelLoad Load { get; init; }
+
+        public required string StationName { get; init; }
+
+        public string? DriverName { get; init; }
+
+        public string? VehiclePlate { get; init; }
+    }
+}

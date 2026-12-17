@@ -1,6 +1,8 @@
 using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.FuelLoads.ListLoads;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,9 +12,28 @@ namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
 [ApiController]
 [Route("api/fuel-loads")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService service)
+public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService service, FuelLoadListService listService)
     : CompanyScopedControllerBase(currentCompany, "sus cargas")
 {
+    [HttpGet]
+    public async Task<ActionResult<PagedResponse<FuelLoadResponse>>> List(
+        Guid? vehicleId,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var outcome = await listService.ListAsync(vehicleId, page, pageSize, cancellationToken);
+        return outcome.Status == OutcomeStatus.NotFound
+            ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Vehículo no encontrado", detail: outcome.Message)
+            : Ok(outcome.Value);
+    }
+
     [HttpPost]
     public async Task<ActionResult<FuelLoadResponse>> Capture(
         CaptureFuelLoadRequest request,

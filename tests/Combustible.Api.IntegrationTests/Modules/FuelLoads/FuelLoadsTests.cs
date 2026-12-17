@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
@@ -348,6 +349,121 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Empty(await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().ToListAsync()));
     }
+
+    [Fact]
+    public async Task List_WithoutLoads_ReturnsAnEmptyPage()
+    {
+        var page = await ListAsync(companyA.Id, "");
+
+        Assert.Empty(page.Items);
+        Assert.Equal(0, page.Total);
+        Assert.Equal(1, page.Page);
+        Assert.Equal(20, page.PageSize);
+    }
+
+    [Fact]
+    public async Task List_ReturnsTheLoadsNewestDateFirstThenNewestCaptured()
+    {
+        var oldest = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 500m, 25m);
+        var newest = await CreateLoadAsync("QR0002", station.Id, Today, 600m, 25m);
+        var sameDayFirst = await CreateLoadAsync("QR0003", station.Id, Today.AddDays(-2), 700m, 25m);
+        var sameDayLast = await CreateLoadAsync("QR0004", station.Id, Today.AddDays(-2), 800m, 25m);
+
+        var page = await ListAsync(companyA.Id, "");
+
+        Assert.Equal([newest.Id, sameDayLast.Id, sameDayFirst.Id, oldest.Id], page.Items.Select(l => l.Id));
+        Assert.Equal(4, page.Total);
+        Assert.Equal(station.Name, page.Items[0].FuelStationName);
+        Assert.Equal(24m, page.Items[0].Liters);
+    }
+
+    [Fact]
+    public async Task List_FiltersByVehicle()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+        var ofVehicle = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+        await CreateLoadAsync("QR0009", station.Id, Today, 500m, 25m);
+
+        var page = await ListAsync(companyA.Id, $"?vehicleId={vehicle.Id}");
+
+        var row = Assert.Single(page.Items);
+        Assert.Equal(ofVehicle.Id, row.Id);
+        Assert.Equal("ABC-123", row.VehiclePlate);
+        Assert.Equal("Ana", row.DriverName);
+        Assert.Equal(1, page.Total);
+    }
+
+    [Fact]
+    public async Task List_WithAVehicleOfAnotherCompany_ReturnsNotFound()
+    {
+        var vehicleOfB = await CreateVehicleAsync(companyB.Id, "BBB-222");
+
+        var response = await SendAsync(HttpMethod.Get, $"/api/fuel-loads?vehicleId={vehicleOfB.Id}", companyA.Id);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task List_WithAnUnknownVehicle_ReturnsNotFound()
+    {
+        var response = await SendAsync(HttpMethod.Get, $"/api/fuel-loads?vehicleId={Guid.NewGuid()}", companyA.Id);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task List_Paginates()
+    {
+        for (var day = 0; day < 5; day++)
+        {
+            await CreateLoadAsync($"QR000{day}", station.Id, Today.AddDays(-day), 500m, 25m);
+        }
+
+        var second = await ListAsync(companyA.Id, "?page=2&pageSize=2");
+        var clamped = await ListAsync(companyA.Id, "?page=0&pageSize=1000");
+
+        Assert.Equal(2, second.Items.Count);
+        Assert.Equal(2, second.Page);
+        Assert.Equal(2, second.PageSize);
+        Assert.Equal(5, second.Total);
+        Assert.Equal(Today.AddDays(-2), second.Items[0].LoadDate);
+        Assert.Equal(1, clamped.Page);
+        Assert.Equal(100, clamped.PageSize);
+        Assert.Equal(5, clamped.Items.Count);
+    }
+
+    [Fact]
+    public async Task List_IsIsolatedByCompany()
+    {
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+        var ofB = await CaptureInCompanyBAsync("QR0002");
+
+        var listB = await ListAsync(companyB.Id, "");
+        var listA = await ListAsync(companyA.Id, "");
+
+        Assert.Equal([ofB.Id], listB.Items.Select(l => l.Id));
+        Assert.Single(listA.Items);
+        Assert.NotEqual(ofB.Id, listA.Items[0].Id);
+    }
+
+    [Fact]
+    public async Task List_ShowsLoadsWithoutDriverOrVehicleWithNulls()
+    {
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        var row = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+
+        Assert.Null(row.DriverId);
+        Assert.Null(row.DriverName);
+        Assert.Null(row.VehicleId);
+        Assert.Null(row.VehiclePlate);
+    }
+
+    private async Task<PagedResponse<FuelLoadResponse>> ListAsync(Guid companyId, string query) =>
+        await ReadAsync<PagedResponse<FuelLoadResponse>>(
+            await SendAsync(HttpMethod.Get, $"/api/fuel-loads{query}", companyId));
 
     private async Task<FuelStationResponse> CreateStationAsync(string name) =>
         await ReadAsync<FuelStationResponse>(await SendAsync(
