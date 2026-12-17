@@ -7,7 +7,8 @@ public class FuelLoad
 
     public Guid CompanyId { get; init; }
 
-    public required string CardNumber { get; init; }
+    /// <summary>The card of the voucher; <c>null</c> when the load was captured by vehicle.</summary>
+    public string? CardNumber { get; init; }
 
     /// <summary>The driver who owned the card at capture time; <c>null</c> when no driver was resolved.</summary>
     public Guid? DriverId { get; init; }
@@ -19,12 +20,33 @@ public class FuelLoad
 
     public DateOnly LoadDate { get; init; }
 
+    /// <summary>Local (Mexico) time of the load; <c>LoadDate</c> stays separate because control 3 groups by day.</summary>
+    public TimeOnly LoadTime { get; init; }
+
     public decimal Amount { get; init; }
 
     public decimal PricePerLiter { get; init; }
 
-    /// <summary>Liters pumped (amount / price per liter, 2 decimals), stored so later changes never alter it.</summary>
+    /// <summary>Liters pumped (captured, or amount / price per liter, 2 decimals), stored so later changes never alter it.</summary>
     public decimal Liters { get; init; }
+
+    /// <summary>Odometer reading in km; <c>null</c> only for loads captured before this field existed.</summary>
+    public int? Odometer { get; init; }
+
+    /// <summary>Km driven on the route of the day, when the dispatcher reports it.</summary>
+    public decimal? RouteKm { get; init; }
+
+    /// <summary>CFDI ticket UUID in upper case, when the voucher has one.</summary>
+    public string? TicketUuid { get; init; }
+
+    public decimal? TicketAmount { get; init; }
+
+    /// <summary>Pre-validation flags: selfie matches, location is on the station, odometer photo taken with the camera.</summary>
+    public bool FaceMatch { get; init; }
+
+    public bool GpsOnStation { get; init; }
+
+    public bool OdometerPhoto { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
 

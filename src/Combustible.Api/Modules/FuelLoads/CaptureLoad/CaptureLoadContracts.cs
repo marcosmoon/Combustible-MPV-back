@@ -1,21 +1,41 @@
 namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
 
+/// <summary>Body of the capture and of the preview. Exactly one of card/vehicle and one of liters/amount.</summary>
 public record CaptureFuelLoadRequest(
     string? CardNumber,
+    Guid? VehicleId,
     Guid? FuelStationId,
     DateOnly? LoadDate,
+    TimeOnly? LoadTime,
+    decimal? Liters,
     decimal? Amount,
-    decimal? PricePerLiter);
+    decimal? PricePerLiter,
+    int? Odometer,
+    decimal? RouteKm,
+    string? TicketUuid,
+    decimal? TicketAmount,
+    bool? FaceMatch,
+    bool? GpsOnStation,
+    bool? OdometerPhoto);
 
 public record FuelLoadResponse(
     Guid Id,
-    string CardNumber,
+    string? CardNumber,
     Guid FuelStationId,
     string FuelStationName,
     DateOnly LoadDate,
+    TimeOnly LoadTime,
     decimal Amount,
     decimal PricePerLiter,
     decimal Liters,
+    int? Odometer,
+    decimal? RouteKm,
+    string? TicketUuid,
+    decimal? TicketAmount,
+    bool HasTicket,
+    bool FaceMatch,
+    bool GpsOnStation,
+    bool OdometerPhoto,
     Guid? DriverId,
     string? DriverName,
     Guid? VehicleId,

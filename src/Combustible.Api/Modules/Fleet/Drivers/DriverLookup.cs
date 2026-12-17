@@ -15,6 +15,12 @@ public enum DriverResolutionStatus
 
     /// <summary>The driver has no usual vehicle, or it was deactivated.</summary>
     NoVehicle,
+
+    /// <summary>Only for lookups by vehicle: the vehicle does not exist in the company.</summary>
+    VehicleNotFound,
+
+    /// <summary>Only for lookups by vehicle: the vehicle was deactivated.</summary>
+    VehicleInactive,
 }
 
 /// <summary>Driver name and vehicle plate travel with the ids so callers do not read the Fleet tables.</summary>
@@ -64,5 +70,34 @@ public class DriverLookup(AppDbContext db, ICorporateDirectory directory)
         return plate is null
             ? new DriverResolution(DriverResolutionStatus.NoVehicle, driver.Id, driver.Name)
             : new DriverResolution(DriverResolutionStatus.Resolved, driver.Id, driver.Name, driver.VehicleId, plate);
+    }
+
+    /// <summary>Resolves the driver whose usual vehicle is <paramref name="vehicleId"/>; a vehicle without driver gives <see cref="DriverResolutionStatus.NoDriver"/>.</summary>
+    public async Task<DriverResolution> ResolveByVehicleAsync(Guid vehicleId, CancellationToken cancellationToken)
+    {
+        var vehicle = await db.Set<Vehicle>().AsNoTracking()
+            .Where(v => v.Id == vehicleId)
+            .Select(v => new { v.Plate, v.IsActive })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (vehicle is null)
+        {
+            return new DriverResolution(DriverResolutionStatus.VehicleNotFound);
+        }
+
+        if (!vehicle.IsActive)
+        {
+            return new DriverResolution(DriverResolutionStatus.VehicleInactive);
+        }
+
+        // Several drivers may share a usual vehicle; the first by name keeps the result deterministic.
+        var driver = await db.Set<Driver>().AsNoTracking()
+            .Where(d => d.VehicleId == vehicleId)
+            .OrderBy(d => d.Name)
+            .ThenBy(d => d.Id)
+            .Select(d => new { d.Id, d.Name })
+            .FirstOrDefaultAsync(cancellationToken);
+        return driver is null
+            ? new DriverResolution(DriverResolutionStatus.NoDriver, VehicleId: vehicleId, VehiclePlate: vehicle.Plate)
+            : new DriverResolution(DriverResolutionStatus.Resolved, driver.Id, driver.Name, vehicleId, vehicle.Plate);
     }
 }

@@ -34,6 +34,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
     private static readonly DateOnly Today = DateOnly.FromDateTime(MexicoTime.ToLocal(DateTimeOffset.UtcNow));
 
+    private const string Midnight = "00:00";
+
     private HttpClient superadmin = null!;
     private ClientResponse companyA = null!;
     private ClientResponse companyB = null!;
@@ -71,7 +73,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
         Assert.Equal(
-            ["amount", "cardNumber", "fuelStationId", "loadDate", "pricePerLiter"],
+            ["fuelStationId", "liters", "loadDate", "loadTime", "odometer", "pricePerLiter", "vehicleId"],
             problem.Errors.Keys.Order());
     }
 
@@ -83,6 +85,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "QR0001",
             fuelStationId = station.Id,
             loadDate = Today,
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 0m,
             pricePerLiter = 0m,
         });
@@ -101,6 +105,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "QR0001",
             fuelStationId = station.Id,
             loadDate = Today.AddDays(1),
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 500m,
             pricePerLiter = 25m,
         });
@@ -118,6 +124,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "QR0001",
             fuelStationId = Guid.NewGuid(),
             loadDate = Today,
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 500m,
             pricePerLiter = 25m,
         });
@@ -135,6 +143,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "  QR0001 ",
             fuelStationId = station.Id,
             loadDate = Today,
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 500m,
             pricePerLiter = 25m,
         });
@@ -197,6 +207,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "QR0001",
             fuelStationId = station.Id,
             loadDate = Today,
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 0.01m,
             pricePerLiter = 25m,
         });
@@ -214,6 +226,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "QR0001",
             fuelStationId = station.Id,
             loadDate = Today,
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 9_999_999_999.99m,
             pricePerLiter = 0.001m,
         });
@@ -346,6 +360,8 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             cardNumber = "QR0001",
             fuelStationId = station.Id,
             loadDate = Today,
+            loadTime = Midnight,
+            odometer = 1000,
             amount = 500m,
             pricePerLiter = 25m,
         });
@@ -1087,7 +1103,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             HttpMethod.Post,
             "/api/fuel-loads",
             companyB.Id,
-            new { cardNumber = "QR0002", fuelStationId = station.Id, loadDate = Today.AddDays(-3), amount = 500m, pricePerLiter = 25m }));
+            new { cardNumber = "QR0002", fuelStationId = station.Id, loadDate = Today.AddDays(-3), loadTime = Midnight, odometer = 1000, amount = 500m, pricePerLiter = 25m }));
 
         Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", ExpectedConsumptionOf(firstOfB).Reason);
         Assert.Equal(LoadCheckResult.Alert, ExpectedConsumptionOf((await ListAsync(companyA.Id, "")).Items.Single(l => l.Id == loadA.Id)).Result);
@@ -1095,6 +1111,475 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(firstOfB.Id, Assert.Single(itemsB).Id);
         Assert.Single((await QueryForCompanyAsync(companyB.Id, db => db.Set<LoadCheck>().Where(c => c.Control == LoadControl.ExpectedConsumption).ToListAsync())));
     }
+
+    [Fact]
+    public async Task Capture_ByVehicle_ResolvesTheUsualDriverAndComputesTheAmountFromLiters()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, VehicleBody(vehicle.Id));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await ReadAsync<FuelLoadResponse>(response);
+        Assert.Null(created.CardNumber);
+        Assert.Equal(vehicle.Id, created.VehicleId);
+        Assert.Equal("ABC-123", created.VehiclePlate);
+        Assert.Equal("Ana", created.DriverName);
+        Assert.Equal(FuelLoadLink.Complete, created.LoadLink);
+        Assert.Equal(34m, created.Liters);
+        Assert.Equal(868.36m, created.Amount);
+        Assert.Equal(new TimeOnly(8, 30), created.LoadTime);
+        Assert.Equal(12000, created.Odometer);
+        Assert.Null(created.RouteKm);
+        Assert.False(created.HasTicket);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Null(saved.CardNumber);
+        Assert.Equal(created.DriverId, saved.DriverId);
+    }
+
+    [Fact]
+    public async Task Capture_ByVehicleWithoutUsualDriver_SavesTheLoadWithoutDriver()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, VehicleBody(vehicle.Id)));
+
+        Assert.Null(created.DriverId);
+        Assert.Null(created.DriverName);
+        Assert.Equal(vehicle.Id, created.VehicleId);
+        Assert.Equal(FuelLoadLink.WithoutDriver, created.LoadLink);
+    }
+
+    [Fact]
+    public async Task Capture_ByCard_KeepsResolvingTheDriverAndVehicle()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        var body = VehicleBody(vehicle.Id);
+        body.Remove("vehicleId");
+        body["cardNumber"] = " QR0001 ";
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.Equal("QR0001", created.CardNumber);
+        Assert.Equal(vehicle.Id, created.VehicleId);
+        Assert.Equal("Ana", created.DriverName);
+        Assert.Equal(FuelLoadLink.Complete, created.LoadLink);
+    }
+
+    [Fact]
+    public async Task Capture_WithCardAndVehicle_ReturnsErrorOnVehicleId()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["cardNumber"] = "QR0001";
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Equal("Indica el vehículo o la tarjeta, no ambos.", Assert.Single(problem.Errors["vehicleId"]));
+    }
+
+    [Fact]
+    public async Task Capture_WithLitersAndAmount_ReturnsErrorOnLiters()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["amount"] = 868.36m;
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Equal("Indica los litros o el importe, no ambos.", Assert.Single(problem.Errors["liters"]));
+    }
+
+    [Fact]
+    public async Task Capture_ByVehicleWithAnAmount_ComputesTheLiters()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body.Remove("liters");
+        body["amount"] = 868.36m;
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.Equal(34m, created.Liters);
+        Assert.Equal(868.36m, created.Amount);
+    }
+
+    [Fact]
+    public async Task Capture_WithLitersThatOverflowTheAmount_IsRejectedOnLiters()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["liters"] = 9_999_999m;
+        body["pricePerLiter"] = 999_999m;
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("liters", (await ReadAsync<ProblemResponse>(response, ensureSuccess: false)).Errors.Keys);
+    }
+
+    [Theory]
+    [InlineData("odometer", 0)]
+    [InlineData("odometer", -5)]
+    [InlineData("odometer", 10_000_000)]
+    [InlineData("routeKm", 0)]
+    [InlineData("routeKm", 100_000)]
+    [InlineData("liters", 0)]
+    [InlineData("pricePerLiter", 0)]
+    [InlineData("ticketAmount", 0)]
+    public async Task Capture_WithAValueOutOfBounds_ReturnsErrorOnThatField(string field, int value)
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["ticketUuid"] = Guid.NewGuid().ToString();
+        body[field] = value;
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(field, (await ReadAsync<ProblemResponse>(response, ensureSuccess: false)).Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_AtTheBoundaryValues_IsAccepted()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["odometer"] = 9_999_999;
+        body["routeKm"] = 99_999.99m;
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.Equal(9_999_999, created.Odometer);
+        Assert.Equal(99_999.99m, created.RouteKm);
+    }
+
+    [Fact]
+    public async Task Capture_WithAFutureDay_ReturnsErrorOnLoadDate()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["loadDate"] = Today.AddDays(1);
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("loadDate", (await ReadAsync<ProblemResponse>(response, ensureSuccess: false)).Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_TodayWithAFutureTime_ReturnsErrorOnLoadTime()
+    {
+        var nowLocal = MexicoTime.ToLocal(DateTimeOffset.UtcNow);
+        if (nowLocal.Hour == 23 && nowLocal.Minute >= 57)
+        {
+            return; // No later time left today to send.
+        }
+
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["loadDate"] = DateOnly.FromDateTime(nowLocal);
+        body["loadTime"] = "23:59";
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("loadTime", (await ReadAsync<ProblemResponse>(response, ensureSuccess: false)).Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_WithATicket_NormalizesTheUuidAndDefaultsTheAmountToTheLoadAmount()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var uuid = Guid.NewGuid();
+        var body = VehicleBody(vehicle.Id);
+        body["ticketUuid"] = $" {uuid.ToString().ToLowerInvariant()} ";
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.Equal(uuid.ToString().ToUpperInvariant(), created.TicketUuid);
+        Assert.Equal(868.36m, created.TicketAmount);
+        Assert.True(created.HasTicket);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Equal(created.TicketUuid, saved.TicketUuid);
+    }
+
+    [Fact]
+    public async Task Capture_WithATicketAmount_KeepsIt()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["ticketUuid"] = Guid.NewGuid().ToString();
+        body["ticketAmount"] = 850.5m;
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.Equal(850.5m, created.TicketAmount);
+    }
+
+    [Fact]
+    public async Task Capture_WithATicketAmountButNoUuid_IgnoresTheAmount()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["ticketUuid"] = "   ";
+        body["ticketAmount"] = 850.5m;
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.Null(created.TicketUuid);
+        Assert.Null(created.TicketAmount);
+        Assert.False(created.HasTicket);
+    }
+
+    [Fact]
+    public async Task Capture_WithAnInvalidTicketUuid_ReturnsErrorOnTicketUuid()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["ticketUuid"] = "not-a-uuid";
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("ticketUuid", (await ReadAsync<ProblemResponse>(response, ensureSuccess: false)).Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Capture_WithAnInactiveVehicle_ReturnsErrorOnVehicleId()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        (await SendAsync(HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false })).EnsureSuccessStatusCode();
+
+        var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, VehicleBody(vehicle.Id));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+        Assert.Equal("El vehículo está dado de baja.", Assert.Single(problem.Errors["vehicleId"]));
+        Assert.Empty(await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().ToListAsync()));
+    }
+
+    [Fact]
+    public async Task Capture_WithAVehicleOfAnotherCompanyOrUnknown_ReturnsErrorOnVehicleId()
+    {
+        var vehicleOfB = await CreateVehicleAsync(companyB.Id, "BBB-222");
+
+        foreach (var vehicleId in new[] { vehicleOfB.Id, Guid.NewGuid() })
+        {
+            var response = await PostLoadAsync("/api/fuel-loads", companyA.Id, VehicleBody(vehicleId));
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var problem = await ReadAsync<ProblemResponse>(response, ensureSuccess: false);
+            Assert.Equal("El vehículo no existe.", Assert.Single(problem.Errors["vehicleId"]));
+        }
+
+        Assert.Empty(await QueryAsync(db => db.Set<FuelLoad>().IgnoreQueryFilters().ToListAsync()));
+    }
+
+    [Fact]
+    public async Task Capture_WithoutFlags_DefaultsThemToTrue()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, VehicleBody(vehicle.Id)));
+
+        Assert.True(created.FaceMatch);
+        Assert.True(created.GpsOnStation);
+        Assert.True(created.OdometerPhoto);
+    }
+
+    [Fact]
+    public async Task Capture_WithFlagsSetToFalse_PersistsThem()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["faceMatch"] = false;
+        body["gpsOnStation"] = false;
+        body["odometerPhoto"] = false;
+
+        var created = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+
+        Assert.False(created.FaceMatch);
+        Assert.False(created.GpsOnStation);
+        Assert.False(created.OdometerPhoto);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.False(saved.FaceMatch);
+        Assert.False(saved.GpsOnStation);
+        Assert.False(saved.OdometerPhoto);
+    }
+
+    [Fact]
+    public async Task Preview_ReturnsTheSameEvaluationAsTheCaptureAndSavesNothing()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 20m);
+        var first = VehicleBody(vehicle.Id);
+        first["loadDate"] = Today.AddDays(-2);
+        await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, first));
+        var loadsBefore = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().CountAsync());
+        var checksBefore = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        var body = VehicleBody(vehicle.Id);
+        body["liters"] = 60m;
+
+        var previewResponse = await PostLoadAsync("/api/fuel-loads/preview", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+        var preview = await ReadAsync<FuelLoadResponse>(previewResponse);
+        Assert.Equal(loadsBefore, await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().CountAsync()));
+        var checksAfter = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        Assert.Equal(checksBefore.Count, checksAfter.Count);
+        Assert.Equal(
+            checksBefore.OrderBy(c => c.Id).Select(c => (c.Id, c.Result, c.Reason)),
+            checksAfter.OrderBy(c => c.Id).Select(c => (c.Id, c.Result, c.Reason)));
+
+        var captured = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body));
+        Assert.Equal(LoadCheckResult.Alert, preview.Evaluation);
+        Assert.Equal(captured.Evaluation, preview.Evaluation);
+        Assert.Equal(captured.Amount, preview.Amount);
+        Assert.Equal(captured.LoadLink, preview.LoadLink);
+        Assert.Equal(
+            captured.Checks.Select(c => (c.Control, c.Result, c.Severity, c.Reason, c.Formula)),
+            preview.Checks.Select(c => (c.Control, c.Result, c.Severity, c.Reason, c.Formula)));
+    }
+
+    [Fact]
+    public async Task Preview_WithInvalidData_ReturnsTheSameFieldErrorsAsTheCapture()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var body = VehicleBody(vehicle.Id);
+        body["odometer"] = 0;
+        body["amount"] = 10m;
+
+        var preview = await ReadAsync<ProblemResponse>(await PostLoadAsync("/api/fuel-loads/preview", companyA.Id, body), ensureSuccess: false);
+        var capture = await ReadAsync<ProblemResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, body), ensureSuccess: false);
+
+        Assert.Equal(capture.Errors.Keys.Order(), preview.Errors.Keys.Order());
+        Assert.Equal(["liters", "odometer"], preview.Errors.Keys.Order());
+    }
+
+    [Fact]
+    public async Task Preview_WithAVehicleOfAnotherCompany_ReturnsErrorOnVehicleId()
+    {
+        var vehicleOfB = await CreateVehicleAsync(companyB.Id, "BBB-222");
+
+        var response = await PostLoadAsync("/api/fuel-loads/preview", companyA.Id, VehicleBody(vehicleOfB.Id));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("vehicleId", (await ReadAsync<ProblemResponse>(response, ensureSuccess: false)).Errors.Keys);
+    }
+
+    [Fact]
+    public async Task Preview_WhenTheCorporateDirectoryIsDown_Returns503()
+    {
+        await SetUpDriverWithVehicleAsync();
+        factory.CorporateDirectory.Unavailable = true;
+        var body = VehicleBody(Guid.NewGuid());
+        body.Remove("vehicleId");
+        body["cardNumber"] = "QR0001";
+
+        var response = await PostLoadAsync("/api/fuel-loads/preview", companyA.Id, body);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task List_ReturnsTheNewFieldsAndOrdersTheSameDayByTime()
+    {
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var uuid = Guid.NewGuid();
+        var evening = VehicleBody(vehicle.Id);
+        evening["loadTime"] = "18:45";
+        evening["loadDate"] = Today.AddDays(-1);
+        evening["routeKm"] = 120.5m;
+        evening["ticketUuid"] = uuid.ToString();
+        var morning = VehicleBody(vehicle.Id);
+        morning["loadTime"] = "07:15";
+        var eveningLoad = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, evening));
+        var morningLoad = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, morning));
+        var previousDayBody = VehicleBody(vehicle.Id);
+        previousDayBody["loadTime"] = "07:15";
+        previousDayBody["loadDate"] = Today.AddDays(-2);
+        var previousDay = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, previousDayBody));
+
+        var page = await ListAsync(companyA.Id, "");
+
+        Assert.Equal([eveningLoad.Id, morningLoad.Id, previousDay.Id], page.Items.Select(l => l.Id));
+        var item = page.Items[0];
+        Assert.Equal(new TimeOnly(18, 45), item.LoadTime);
+        Assert.Equal(12000, item.Odometer);
+        Assert.Equal(120.5m, item.RouteKm);
+        Assert.Equal(uuid.ToString().ToUpperInvariant(), item.TicketUuid);
+        Assert.True(item.HasTicket);
+        Assert.False(page.Items[1].HasTicket);
+    }
+
+    [Fact]
+    public async Task List_StillShowsLoadsCapturedBeforeTheFullCapture()
+    {
+        var legacyId = Guid.NewGuid();
+        await QueryAsync(async db =>
+        {
+            db.Add(new FuelLoad
+            {
+                Id = legacyId,
+                CompanyId = companyA.Id,
+                CardNumber = "QR0001",
+                FuelStationId = station.Id,
+                LoadDate = Today.AddDays(-9),
+                LoadTime = new TimeOnly(12, 0),
+                Amount = 500m,
+                PricePerLiter = 25m,
+                Liters = 20m,
+                FaceMatch = true,
+                GpsOnStation = true,
+                OdometerPhoto = true,
+                CreatedAt = DateTimeOffset.UtcNow,
+                CreatedBy = "legacy",
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var item = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+
+        Assert.Equal(legacyId, item.Id);
+        Assert.Equal(new TimeOnly(12, 0), item.LoadTime);
+        Assert.Null(item.Odometer);
+        Assert.False(item.HasTicket);
+    }
+
+    [Fact]
+    public async Task Capture_ByVehicle_DoesNotLeakAcrossCompanies()
+    {
+        var vehicleA = await CreateVehicleAsync(companyA.Id, "AAA-111");
+        var vehicleB = await CreateVehicleAsync(companyB.Id, "BBB-222");
+        await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, VehicleBody(vehicleA.Id)));
+        await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyB.Id, VehicleBody(vehicleB.Id)));
+
+        var itemA = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+        var itemB = Assert.Single((await ListAsync(companyB.Id, "")).Items);
+
+        Assert.Equal("AAA-111", itemA.VehiclePlate);
+        Assert.Equal("BBB-222", itemB.VehiclePlate);
+    }
+
+    private Dictionary<string, object?> VehicleBody(Guid vehicleId) => new()
+    {
+        ["vehicleId"] = vehicleId,
+        ["fuelStationId"] = station.Id,
+        ["loadDate"] = Today.AddDays(-1),
+        ["loadTime"] = "08:30",
+        ["liters"] = 34m,
+        ["pricePerLiter"] = 25.54m,
+        ["odometer"] = 12000,
+    };
+
+    private Task<HttpResponseMessage> PostLoadAsync(string url, Guid companyId, Dictionary<string, object?> body) =>
+        SendAsync(HttpMethod.Post, url, companyId, body);
 
     private static LoadCheckResponse ExpectedConsumptionOf(FuelLoadResponse load) =>
         load.Checks.Single(c => c.Control == LoadControl.ExpectedConsumption);
@@ -1182,14 +1667,14 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             HttpMethod.Post,
             "/api/fuel-loads",
             companyA.Id,
-            new { cardNumber, fuelStationId = stationId, loadDate, amount, pricePerLiter }));
+            new { cardNumber, fuelStationId = stationId, loadDate, loadTime = Midnight, odometer = 1000, amount, pricePerLiter }));
 
     private async Task<FuelLoadResponse> CaptureInCompanyBAsync(string cardNumber) =>
         await ReadAsync<FuelLoadResponse>(await SendAsync(
             HttpMethod.Post,
             "/api/fuel-loads",
             companyB.Id,
-            new { cardNumber, fuelStationId = station.Id, loadDate = Today, amount = 500m, pricePerLiter = 25m }));
+            new { cardNumber, fuelStationId = station.Id, loadDate = Today, loadTime = Midnight, odometer = 1000, amount = 500m, pricePerLiter = 25m }));
 
     private void RegisterCorporateUser(string corporateUserId, params string[] cards)
     {

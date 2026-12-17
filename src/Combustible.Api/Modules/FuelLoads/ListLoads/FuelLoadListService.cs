@@ -43,6 +43,7 @@ public class FuelLoadListService(AppDbContext db)
         var total = await query.CountAsync(cancellationToken);
         var rows = await query
             .OrderByDescending(r => r.Load.LoadDate)
+            .ThenByDescending(r => r.Load.LoadTime)
             .ThenByDescending(r => r.Load.CreatedAt)
             .ThenBy(r => r.Load.Id)
             .Skip((page - 1) * pageSize)
@@ -69,9 +70,18 @@ public class FuelLoadListService(AppDbContext db)
         row.Load.FuelStationId,
         row.StationName,
         row.Load.LoadDate,
+        row.Load.LoadTime,
         row.Load.Amount,
         row.Load.PricePerLiter,
         row.Load.Liters,
+        row.Load.Odometer,
+        row.Load.RouteKm,
+        row.Load.TicketUuid,
+        row.Load.TicketAmount,
+        row.Load.TicketUuid is not null,
+        row.Load.FaceMatch,
+        row.Load.GpsOnStation,
+        row.Load.OdometerPhoto,
         row.Load.DriverId,
         row.DriverName,
         row.Load.VehicleId,

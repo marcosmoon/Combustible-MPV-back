@@ -29,94 +29,42 @@ public class FuelLoadService(
     private const decimal MaxAmount = 9_999_999_999.99m;
     private const decimal MaxPricePerLiter = 999_999.999m;
     private const decimal MaxLiters = 9_999_999.99m;
+    private const int MaxOdometer = 9_999_999;
+    private const decimal MaxRouteKm = 99_999.99m;
+    private const decimal MaxTicketAmount = 99_999_999.99m;
 
-    public async Task<Outcome<FuelLoadResponse>> CaptureAsync(
+    public Task<Outcome<FuelLoadResponse>> CaptureAsync(
         CaptureFuelLoadRequest request,
         Guid companyId,
+        CancellationToken cancellationToken) =>
+        RunAsync(request, companyId, persist: true, cancellationToken);
+
+    /// <summary>
+    /// Runs the exact capture pipeline (validation, links, controls) inside a transaction that is
+    /// rolled back, so the result cannot diverge from a real capture and nothing is saved.
+    /// </summary>
+    public Task<Outcome<FuelLoadResponse>> PreviewAsync(
+        CaptureFuelLoadRequest request,
+        Guid companyId,
+        CancellationToken cancellationToken) =>
+        RunAsync(request, companyId, persist: false, cancellationToken);
+
+    private async Task<Outcome<FuelLoadResponse>> RunAsync(
+        CaptureFuelLoadRequest request,
+        Guid companyId,
+        bool persist,
         CancellationToken cancellationToken)
     {
         var errors = new Errors();
-        var cardNumber = request.CardNumber?.Trim() ?? string.Empty;
-        if (cardNumber.Length == 0)
-        {
-            errors.Add("cardNumber", "La tarjeta es obligatoria.");
-        }
-        else if (cardNumber.Length > MaxCardNumberLength)
-        {
-            errors.Add("cardNumber", $"La tarjeta no puede exceder {MaxCardNumberLength} caracteres.");
-        }
-
-        var stationId = request.FuelStationId;
-        if (stationId is null)
-        {
-            errors.Add("fuelStationId", "La estación es obligatoria.");
-        }
-
-        var loadDate = request.LoadDate;
-        var today = DateOnly.FromDateTime(MexicoTime.ToLocal(timeProvider.GetUtcNow()));
-        if (loadDate is null)
-        {
-            errors.Add("loadDate", "La fecha es obligatoria.");
-        }
-        else if (loadDate > today)
-        {
-            errors.Add("loadDate", "La fecha no puede ser futura.");
-        }
-
-        var amount = request.Amount is { } rawAmount
-            ? Math.Round(rawAmount, 2, MidpointRounding.AwayFromZero)
-            : (decimal?)null;
-        if (amount is null)
-        {
-            errors.Add("amount", "El importe es obligatorio.");
-        }
-        else if (amount <= 0)
-        {
-            errors.Add("amount", "El importe debe ser mayor que cero.");
-        }
-        else if (amount > MaxAmount)
-        {
-            errors.Add("amount", $"El importe no puede exceder {MaxAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
-        }
-
-        var pricePerLiter = request.PricePerLiter is { } rawPrice
-            ? Math.Round(rawPrice, 3, MidpointRounding.AwayFromZero)
-            : (decimal?)null;
-        if (pricePerLiter is null)
-        {
-            errors.Add("pricePerLiter", "El precio por litro es obligatorio.");
-        }
-        else if (pricePerLiter <= 0)
-        {
-            errors.Add("pricePerLiter", "El precio por litro debe ser mayor que cero.");
-        }
-        else if (pricePerLiter > MaxPricePerLiter)
-        {
-            errors.Add("pricePerLiter", $"El precio por litro no puede exceder {MaxPricePerLiter.ToString("N3", CultureInfo.InvariantCulture)}.");
-        }
-
-        var liters = 0m;
-        if (!errors.Any)
-        {
-            liters = Math.Round(amount!.Value / pricePerLiter!.Value, 2, MidpointRounding.AwayFromZero);
-            if (liters <= 0)
-            {
-                errors.Add("amount", "El importe es demasiado pequeño para el precio por litro indicado.");
-            }
-            else if (liters > MaxLiters)
-            {
-                errors.Add("amount", $"Los litros resultantes no pueden exceder {MaxLiters.ToString("N2", CultureInfo.InvariantCulture)}.");
-            }
-        }
-
-        if (errors.Any)
+        var valid = Validate(request, errors);
+        if (valid is null)
         {
             return Outcome<FuelLoadResponse>.Invalid(errors.ToDictionary());
         }
 
         var stationName = await db.Set<FuelStation>()
             .AsNoTracking()
-            .Where(s => s.Id == stationId!.Value)
+            .Where(s => s.Id == valid.StationId)
             .Select(s => s.Name)
             .SingleOrDefaultAsync(cancellationToken);
         if (stationName is null)
@@ -128,21 +76,48 @@ public class FuelLoadService(
         }
 
         // The driver and the usual vehicle are snapshotted now so later card or assignment
-        // changes never rewrite the load. An unknown card or vehicle saves the load without them.
-        var resolution = await driverLookup.ResolveByCardAsync(companyId, cardNumber, cancellationToken);
+        // changes never rewrite the load. An unknown card saves the load without them; a vehicle
+        // must exist and be active, and its usual driver (if any) is the driver of the load.
+        DriverResolution resolution;
+        if (valid.VehicleId is { } requestedVehicleId)
+        {
+            resolution = await driverLookup.ResolveByVehicleAsync(requestedVehicleId, cancellationToken);
+            var vehicleError = resolution.Status switch
+            {
+                DriverResolutionStatus.VehicleNotFound => "El vehículo no existe.",
+                DriverResolutionStatus.VehicleInactive => "El vehículo está dado de baja.",
+                _ => null,
+            };
+            if (vehicleError is not null)
+            {
+                return Outcome<FuelLoadResponse>.Invalid(new Dictionary<string, string[]> { ["vehicleId"] = [vehicleError] });
+            }
+        }
+        else
+        {
+            resolution = await driverLookup.ResolveByCardAsync(companyId, valid.CardNumber!, cancellationToken);
+        }
 
         var load = new FuelLoad
         {
             Id = Guid.NewGuid(),
             CompanyId = companyId,
-            CardNumber = cardNumber,
+            CardNumber = valid.CardNumber,
             DriverId = resolution.DriverId,
             VehicleId = resolution.VehicleId,
-            FuelStationId = stationId!.Value,
-            LoadDate = loadDate!.Value,
-            Amount = amount!.Value,
-            PricePerLiter = pricePerLiter!.Value,
-            Liters = liters,
+            FuelStationId = valid.StationId,
+            LoadDate = valid.LoadDate,
+            LoadTime = valid.LoadTime,
+            Amount = valid.Amount,
+            PricePerLiter = valid.PricePerLiter,
+            Liters = valid.Liters,
+            Odometer = valid.Odometer,
+            RouteKm = valid.RouteKm,
+            TicketUuid = valid.TicketUuid,
+            TicketAmount = valid.TicketAmount,
+            FaceMatch = valid.FaceMatch,
+            GpsOnStation = valid.GpsOnStation,
+            OdometerPhoto = valid.OdometerPhoto,
             CreatedAt = timeProvider.GetUtcNow(),
             CreatedBy = currentUser.Name,
         };
@@ -191,6 +166,7 @@ public class FuelLoadService(
 
         // Control 3 groups by vehicle and day, so saving this load can change the result of other loads: the
         // group of this day and the next group (whose previous load day may have moved). Everything commits together.
+        // A preview runs the same steps and rolls the transaction back.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (load.VehicleId is { } loadVehicleId)
@@ -203,26 +179,294 @@ public class FuelLoadService(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        checks = await db.Set<LoadCheck>().Where(c => c.FuelLoadId == load.Id).ToListAsync(cancellationToken);
+        checks = await db.Set<LoadCheck>().AsNoTracking().Where(c => c.FuelLoadId == load.Id).ToListAsync(cancellationToken);
+        var response = ToResponse(load, stationName, resolution, checks);
 
-        return Outcome<FuelLoadResponse>.Created(new FuelLoadResponse(
-            load.Id,
-            load.CardNumber,
-            load.FuelStationId,
-            stationName,
-            load.LoadDate,
-            load.Amount,
-            load.PricePerLiter,
-            load.Liters,
-            load.DriverId,
-            resolution.DriverName,
-            load.VehicleId,
-            resolution.VehiclePlate,
-            FuelLoadLinkRules.Of(load.DriverId, load.VehicleId),
-            LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
-            LoadCheckRules.ToResponses(checks)));
+        if (persist)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return Outcome<FuelLoadResponse>.Created(response);
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        return Outcome<FuelLoadResponse>.Ok(response);
     }
+
+    private static FuelLoadResponse ToResponse(
+        FuelLoad load,
+        string stationName,
+        DriverResolution resolution,
+        IReadOnlyList<LoadCheck> checks) => new(
+        load.Id,
+        load.CardNumber,
+        load.FuelStationId,
+        stationName,
+        load.LoadDate,
+        load.LoadTime,
+        load.Amount,
+        load.PricePerLiter,
+        load.Liters,
+        load.Odometer,
+        load.RouteKm,
+        load.TicketUuid,
+        load.TicketAmount,
+        load.TicketUuid is not null,
+        load.FaceMatch,
+        load.GpsOnStation,
+        load.OdometerPhoto,
+        load.DriverId,
+        resolution.DriverName,
+        load.VehicleId,
+        resolution.VehiclePlate,
+        FuelLoadLinkRules.Of(load.DriverId, load.VehicleId),
+        LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
+        LoadCheckRules.ToResponses(checks));
+
+    /// <summary>Validates the body and normalizes it; returns <c>null</c> (with the errors filled in) when it is invalid.</summary>
+    private ValidLoad? Validate(CaptureFuelLoadRequest request, Errors errors)
+    {
+        var cardNumber = request.CardNumber?.Trim() ?? string.Empty;
+        if (cardNumber.Length > MaxCardNumberLength)
+        {
+            errors.Add("cardNumber", $"La tarjeta no puede exceder {MaxCardNumberLength} caracteres.");
+        }
+
+        if ((cardNumber.Length > 0) == (request.VehicleId is not null))
+        {
+            errors.Add("vehicleId", "Indica el vehículo o la tarjeta, no ambos.");
+        }
+
+        if (request.FuelStationId is null)
+        {
+            errors.Add("fuelStationId", "La estación es obligatoria.");
+        }
+
+        ValidateMoment(request, errors);
+
+        var pricePerLiter = request.PricePerLiter is { } rawPrice
+            ? Math.Round(rawPrice, 3, MidpointRounding.AwayFromZero)
+            : (decimal?)null;
+        if (pricePerLiter is null)
+        {
+            errors.Add("pricePerLiter", "El precio por litro es obligatorio.");
+        }
+        else if (pricePerLiter <= 0)
+        {
+            errors.Add("pricePerLiter", "El precio por litro debe ser mayor que cero.");
+        }
+        else if (pricePerLiter > MaxPricePerLiter)
+        {
+            errors.Add("pricePerLiter", $"El precio por litro no puede exceder {MaxPricePerLiter.ToString("N3", CultureInfo.InvariantCulture)}.");
+        }
+
+        var (liters, amount) = ValidateQuantity(request, pricePerLiter, errors);
+        var odometer = ValidateOdometer(request.Odometer, errors);
+        var routeKm = ValidateRouteKm(request.RouteKm, errors);
+        var (ticketUuid, ticketAmount) = ValidateTicket(request, amount, errors);
+
+        if (errors.Any)
+        {
+            return null;
+        }
+
+        return new ValidLoad(
+            cardNumber.Length == 0 ? null : cardNumber,
+            request.VehicleId,
+            request.FuelStationId!.Value,
+            request.LoadDate!.Value,
+            request.LoadTime!.Value,
+            liters!.Value,
+            amount!.Value,
+            pricePerLiter!.Value,
+            odometer!.Value,
+            routeKm,
+            ticketUuid,
+            ticketAmount,
+            request.FaceMatch ?? true,
+            request.GpsOnStation ?? true,
+            request.OdometerPhoto ?? true);
+    }
+
+    private void ValidateMoment(CaptureFuelLoadRequest request, Errors errors)
+    {
+        var nowLocal = MexicoTime.ToLocal(timeProvider.GetUtcNow());
+        var today = DateOnly.FromDateTime(nowLocal);
+        if (request.LoadDate is null)
+        {
+            errors.Add("loadDate", "La fecha es obligatoria.");
+        }
+        else if (request.LoadDate > today)
+        {
+            errors.Add("loadDate", "La fecha no puede ser futura.");
+        }
+
+        if (request.LoadTime is null)
+        {
+            errors.Add("loadTime", "La hora es obligatoria.");
+        }
+        else if (request.LoadDate == today && request.LoadTime > TimeOnly.FromDateTime(nowLocal))
+        {
+            errors.Add("loadTime", "La hora no puede ser futura.");
+        }
+    }
+
+    /// <summary>Exactly one of liters/amount is captured; the other is derived with the price per liter.</summary>
+    private static (decimal? Liters, decimal? Amount) ValidateQuantity(
+        CaptureFuelLoadRequest request,
+        decimal? pricePerLiter,
+        Errors errors)
+    {
+        if ((request.Liters is not null) == (request.Amount is not null))
+        {
+            errors.Add("liters", "Indica los litros o el importe, no ambos.");
+            return (null, null);
+        }
+
+        if (request.Liters is { } rawLiters)
+        {
+            var liters = Math.Round(rawLiters, 2, MidpointRounding.AwayFromZero);
+            if (liters <= 0)
+            {
+                errors.Add("liters", "Los litros deben ser mayores que cero.");
+            }
+            else if (liters > MaxLiters)
+            {
+                errors.Add("liters", $"Los litros no pueden exceder {MaxLiters.ToString("N2", CultureInfo.InvariantCulture)}.");
+            }
+            else if (pricePerLiter is > 0 and <= MaxPricePerLiter)
+            {
+                var derived = Math.Round(liters * pricePerLiter.Value, 2, MidpointRounding.AwayFromZero);
+                if (derived > MaxAmount)
+                {
+                    errors.Add("liters", $"El importe resultante no puede exceder {MaxAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
+                }
+                else
+                {
+                    return (liters, derived);
+                }
+            }
+
+            return (null, null);
+        }
+
+        var amount = Math.Round(request.Amount!.Value, 2, MidpointRounding.AwayFromZero);
+        if (amount <= 0)
+        {
+            errors.Add("amount", "El importe debe ser mayor que cero.");
+        }
+        else if (amount > MaxAmount)
+        {
+            errors.Add("amount", $"El importe no puede exceder {MaxAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
+        }
+        else if (pricePerLiter is > 0 and <= MaxPricePerLiter)
+        {
+            var derived = Math.Round(amount / pricePerLiter.Value, 2, MidpointRounding.AwayFromZero);
+            if (derived <= 0)
+            {
+                errors.Add("amount", "El importe es demasiado pequeño para el precio por litro indicado.");
+            }
+            else if (derived > MaxLiters)
+            {
+                errors.Add("amount", $"Los litros resultantes no pueden exceder {MaxLiters.ToString("N2", CultureInfo.InvariantCulture)}.");
+            }
+            else
+            {
+                return (derived, amount);
+            }
+        }
+
+        return (null, null);
+    }
+
+    private static int? ValidateOdometer(int? odometer, Errors errors)
+    {
+        if (odometer is null)
+        {
+            errors.Add("odometer", "El odómetro es obligatorio.");
+        }
+        else if (odometer <= 0)
+        {
+            errors.Add("odometer", "El odómetro debe ser mayor que cero.");
+        }
+        else if (odometer > MaxOdometer)
+        {
+            errors.Add("odometer", $"El odómetro no puede exceder {MaxOdometer.ToString("N0", CultureInfo.InvariantCulture)} km.");
+        }
+
+        return odometer is > 0 and <= MaxOdometer ? odometer : null;
+    }
+
+    private static decimal? ValidateRouteKm(decimal? rawRouteKm, Errors errors)
+    {
+        if (rawRouteKm is null)
+        {
+            return null;
+        }
+
+        var routeKm = Math.Round(rawRouteKm.Value, 2, MidpointRounding.AwayFromZero);
+        if (routeKm <= 0)
+        {
+            errors.Add("routeKm", "Los km de la ruta deben ser mayores que cero.");
+        }
+        else if (routeKm > MaxRouteKm)
+        {
+            errors.Add("routeKm", $"Los km de la ruta no pueden exceder {MaxRouteKm.ToString("N2", CultureInfo.InvariantCulture)}.");
+        }
+
+        return routeKm;
+    }
+
+    /// <summary>The CFDI amount only counts with a UUID; without an amount it defaults to the load amount.</summary>
+    private static (string? Uuid, decimal? Amount) ValidateTicket(CaptureFuelLoadRequest request, decimal? loadAmount, Errors errors)
+    {
+        var text = request.TicketUuid?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+        {
+            return (null, null);
+        }
+
+        if (!Guid.TryParse(text, out var uuid))
+        {
+            errors.Add("ticketUuid", "El UUID del CFDI no tiene un formato válido.");
+            return (null, null);
+        }
+
+        var normalized = uuid.ToString("D").ToUpperInvariant();
+        if (request.TicketAmount is not { } rawAmount)
+        {
+            return (normalized, loadAmount);
+        }
+
+        var amount = Math.Round(rawAmount, 2, MidpointRounding.AwayFromZero);
+        if (amount <= 0)
+        {
+            errors.Add("ticketAmount", "El monto del CFDI debe ser mayor que cero.");
+        }
+        else if (amount > MaxTicketAmount)
+        {
+            errors.Add("ticketAmount", $"El monto del CFDI no puede exceder {MaxTicketAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
+        }
+
+        return (normalized, amount);
+    }
+
+    private sealed record ValidLoad(
+        string? CardNumber,
+        Guid? VehicleId,
+        Guid StationId,
+        DateOnly LoadDate,
+        TimeOnly LoadTime,
+        decimal Liters,
+        decimal Amount,
+        decimal PricePerLiter,
+        int Odometer,
+        decimal? RouteKm,
+        string? TicketUuid,
+        decimal? TicketAmount,
+        bool FaceMatch,
+        bool GpsOnStation,
+        bool OdometerPhoto);
 
     private static LoadCheck NotEvaluatedExpectedConsumption(FuelLoad load, ControlInput input)
     {
