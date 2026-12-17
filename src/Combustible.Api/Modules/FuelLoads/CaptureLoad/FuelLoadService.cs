@@ -153,7 +153,8 @@ public class FuelLoadService(
             load.DriverId,
             resolution.DriverName,
             load.VehicleId,
-            resolution.VehiclePlate));
+            resolution.VehiclePlate,
+            FuelLoadLinkRules.Of(load.DriverId, load.VehicleId)));
     }
 
     private sealed class Errors

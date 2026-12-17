@@ -256,6 +256,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal("Ana", created.DriverName);
         Assert.Equal(vehicle.Id, created.VehicleId);
         Assert.Equal("ABC-123", created.VehiclePlate);
+        Assert.Equal(FuelLoadLink.Complete, created.LoadLink);
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
         Assert.Equal(driver.Id, saved.DriverId);
         Assert.Equal(vehicle.Id, saved.VehicleId);
@@ -270,6 +271,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Null(created.DriverName);
         Assert.Null(created.VehicleId);
         Assert.Null(created.VehiclePlate);
+        Assert.Equal(FuelLoadLink.WithoutDriver, created.LoadLink);
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
         Assert.Null(saved.DriverId);
         Assert.Null(saved.VehicleId);
@@ -287,6 +289,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal("Ana", created.DriverName);
         Assert.Null(created.VehicleId);
         Assert.Null(created.VehiclePlate);
+        Assert.Equal(FuelLoadLink.WithoutVehicle, created.LoadLink);
     }
 
     [Fact]
@@ -459,6 +462,36 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Null(row.DriverName);
         Assert.Null(row.VehicleId);
         Assert.Null(row.VehiclePlate);
+    }
+
+    [Fact]
+    public async Task List_ReturnsTheSameLoadLinkAsCaptureForEachRow()
+    {
+        factory.CorporateDirectory.Users["empresa-a"] =
+        [
+            new CorporateUser("user-ana", "Ana", null),
+            new CorporateUser("user-beto", "Beto", null),
+        ];
+        factory.CorporateDirectory.Cards["empresa-a"] =
+        [
+            new CorporateCard("user-ana", "QR0002"),
+            new CorporateCard("user-beto", "QR0003"),
+        ];
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await CreateDriverAsync(companyA.Id, "user-ana", null, "QR0002");
+        await CreateDriverAsync(companyA.Id, "user-beto", vehicle.Id, "QR0003");
+        var withoutDriver = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+        var withoutVehicle = await CreateLoadAsync("QR0002", station.Id, Today, 500m, 25m);
+        var complete = await CreateLoadAsync("QR0003", station.Id, Today, 500m, 25m);
+
+        var items = (await ListAsync(companyA.Id, "")).Items.ToDictionary(r => r.Id);
+
+        Assert.Equal(FuelLoadLink.WithoutDriver, withoutDriver.LoadLink);
+        Assert.Equal(FuelLoadLink.WithoutVehicle, withoutVehicle.LoadLink);
+        Assert.Equal(FuelLoadLink.Complete, complete.LoadLink);
+        Assert.Equal(withoutDriver.LoadLink, items[withoutDriver.Id].LoadLink);
+        Assert.Equal(withoutVehicle.LoadLink, items[withoutVehicle.Id].LoadLink);
+        Assert.Equal(complete.LoadLink, items[complete.Id].LoadLink);
     }
 
     private async Task<PagedResponse<FuelLoadResponse>> ListAsync(Guid companyId, string query) =>

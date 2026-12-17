@@ -19,4 +19,5 @@ public record FuelLoadResponse(
     Guid? DriverId,
     string? DriverName,
     Guid? VehicleId,
-    string? VehiclePlate);
+    string? VehiclePlate,
+    FuelLoadLink LoadLink);
