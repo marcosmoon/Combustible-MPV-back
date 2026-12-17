@@ -9,6 +9,7 @@ using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.FuelLoads.ExpectedConsumption;
 using Combustible.Api.Modules.FuelLoads.SequenceControls;
+using Combustible.Api.Modules.FuelLoads.TicketControls;
 using Combustible.Api.Modules.StationsAndPrices.Lookup;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 
@@ -24,6 +25,7 @@ public class FuelLoadService(
     CompanySettingsService companySettings,
     ExpectedConsumptionEvaluator expectedConsumption,
     VehicleSequenceEvaluator vehicleSequence,
+    TicketControlsEvaluator ticketControls,
     ICurrentUser currentUser,
     TimeProvider timeProvider)
 {
@@ -33,7 +35,6 @@ public class FuelLoadService(
     private const decimal MaxLiters = 9_999_999.99m;
     private const int MaxOdometer = 9_999_999;
     private const decimal MaxRouteKm = 99_999.99m;
-    private const decimal MaxTicketAmount = 99_999_999.99m;
 
     public Task<Outcome<FuelLoadResponse>> CaptureAsync(
         CaptureFuelLoadRequest request,
@@ -140,6 +141,9 @@ public class FuelLoadService(
                 new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id),
                 cancellationToken)
             : null;
+        var otherTicketLoads = load.TicketUuid is null
+            ? 0
+            : await ticketControls.CountOtherLoadsAsync(load.TicketUuid, load.Id, cancellationToken);
         var input = new ControlInput(
             load.DriverId,
             load.VehicleId,
@@ -162,7 +166,13 @@ public class FuelLoadService(
             Amount: load.Amount,
             RouteKm: load.RouteKm,
             CapMarginPercent: settings.CapMarginPercent,
-            DefaultDistanceKm: settings.DefaultDistanceKm);
+            DefaultDistanceKm: settings.DefaultDistanceKm,
+            TicketUuid: load.TicketUuid,
+            TicketAmount: load.TicketAmount,
+            OtherTicketLoads: otherTicketLoads,
+            TicketAmountTolerancePercent: settings.TicketAmountTolerancePercent,
+            TicketDeadlineDays: settings.TicketDeadlineDays,
+            Today: MexicoTime.Today(timeProvider));
 
         // Pre-authorization first: a blocking alert leaves the load unauthorized and it is not reconciled.
         var preOutcomes = LoadCheckRules.PreAuthorizationControls.ToDictionary(control => control, control => FuelControls.Check(control, input));
@@ -170,7 +180,7 @@ public class FuelLoadService(
         var authorized = load.Authorization == LoadAuthorization.Authorized;
         var checks = preOutcomes.Select(o => NewCheck(load, o.Key, o.Value)).ToList();
         checks.AddRange(LoadCheckRules.ReconciliationControls
-            .Where(control => !authorized || control is LoadControl.TankCapacity or LoadControl.FuelPrice)
+            .Where(control => !authorized || control is LoadControl.TankCapacity or LoadControl.FuelPrice || LoadCheckRules.TicketControls.Contains(control))
             .Select(control => NewCheck(
                 load,
                 control,
@@ -184,6 +194,12 @@ public class FuelLoadService(
         // Everything commits together. A preview runs the same steps and rolls the transaction back.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (authorized && load.TicketUuid is not null)
+        {
+            // A repeated ticket flags the older loads that carry the same UUID too.
+            await ticketControls.ReevaluateDuplicatesAsync(load.TicketUuid, cancellationToken);
+        }
+
         if (authorized && load.VehicleId is { } loadVehicleId)
         {
             await expectedConsumption.ReevaluateAroundAsync(loadVehicleId, load.LoadDate, cancellationToken);
@@ -283,7 +299,7 @@ public class FuelLoadService(
         var (liters, amount) = ValidateQuantity(request, pricePerLiter, errors);
         var odometer = ValidateOdometer(request.Odometer, errors);
         var routeKm = ValidateRouteKm(request.RouteKm, errors);
-        var (ticketUuid, ticketAmount) = ValidateTicket(request, amount, errors);
+        var (ticketUuid, ticketAmount) = TicketValidation.Validate(request.TicketUuid, request.TicketAmount, amount, errors.Add);
 
         if (errors.Any)
         {
@@ -437,40 +453,6 @@ public class FuelLoadService(
         return routeKm;
     }
 
-    /// <summary>The CFDI amount only counts with a UUID; without an amount it defaults to the load amount.</summary>
-    private static (string? Uuid, decimal? Amount) ValidateTicket(CaptureFuelLoadRequest request, decimal? loadAmount, Errors errors)
-    {
-        var text = request.TicketUuid?.Trim() ?? string.Empty;
-        if (text.Length == 0)
-        {
-            return (null, null);
-        }
-
-        if (!Guid.TryParse(text, out var uuid))
-        {
-            errors.Add("ticketUuid", "El UUID del CFDI no tiene un formato válido.");
-            return (null, null);
-        }
-
-        var normalized = uuid.ToString("D").ToUpperInvariant();
-        if (request.TicketAmount is not { } rawAmount)
-        {
-            return (normalized, loadAmount);
-        }
-
-        var amount = Math.Round(rawAmount, 2, MidpointRounding.AwayFromZero);
-        if (amount <= 0)
-        {
-            errors.Add("ticketAmount", "El monto del CFDI debe ser mayor que cero.");
-        }
-        else if (amount > MaxTicketAmount)
-        {
-            errors.Add("ticketAmount", $"El monto del CFDI no puede exceder {MaxTicketAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
-        }
-
-        return (normalized, amount);
-    }
-
     private sealed record ValidLoad(
         string? CardNumber,
         Guid? VehicleId,
@@ -491,7 +473,7 @@ public class FuelLoadService(
     /// <summary>A load without vehicle has no sequence: every control that is not evaluated at capture is NotEvaluated.</summary>
     private static List<LoadCheck> NotEvaluatedChecks(FuelLoad load, ControlInput input) =>
         LoadCheckRules.ReconciliationControls
-            .Where(control => control is not (LoadControl.TankCapacity or LoadControl.FuelPrice))
+            .Where(control => control is not (LoadControl.TankCapacity or LoadControl.FuelPrice) && !LoadCheckRules.TicketControls.Contains(control))
             .Select(control => NewCheck(load, control, FuelControls.Check(control, input)))
             .ToList();
 

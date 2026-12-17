@@ -88,6 +88,8 @@ public class ClientService(
             RestrictedHoursEnd = ClientSettingsDefaults.RestrictedHoursEnd,
             CapMarginPercent = ClientSettingsDefaults.CapMarginPercent,
             DefaultDistanceKm = ClientSettingsDefaults.DefaultDistanceKm,
+            TicketDeadlineDays = ClientSettingsDefaults.TicketDeadlineDays,
+            TicketAmountTolerancePercent = ClientSettingsDefaults.TicketAmountTolerancePercent,
             IdentityMode = ClientSettingsDefaults.IdentityMode,
             AmountCapMode = ClientSettingsDefaults.AmountCapMode,
             GpsMode = ClientSettingsDefaults.GpsMode,
@@ -127,6 +129,8 @@ public class ClientService(
                     settings.RestrictedHoursEnd,
                     settings.CapMarginPercent,
                     settings.DefaultDistanceKm,
+                    settings.TicketDeadlineDays,
+                    settings.TicketAmountTolerancePercent,
                     settings.IdentityMode,
                     settings.AmountCapMode,
                     settings.GpsMode,
@@ -169,6 +173,8 @@ public class ClientService(
         settings.RestrictedHoursEnd = (byte)request.RestrictedHoursEnd!.Value;
         settings.CapMarginPercent = RoundToStoredPrecision(request.CapMarginPercent!.Value);
         settings.DefaultDistanceKm = RoundToStoredPrecision(request.DefaultDistanceKm!.Value);
+        settings.TicketDeadlineDays = request.TicketDeadlineDays!.Value;
+        settings.TicketAmountTolerancePercent = RoundToStoredPrecision(request.TicketAmountTolerancePercent!.Value);
         settings.IdentityMode = request.IdentityMode!.Value;
         settings.AmountCapMode = request.AmountCapMode!.Value;
         settings.GpsMode = request.GpsMode!.Value;
@@ -192,6 +198,8 @@ public class ClientService(
             settings.RestrictedHoursEnd,
             settings.CapMarginPercent,
             settings.DefaultDistanceKm,
+            settings.TicketDeadlineDays,
+            settings.TicketAmountTolerancePercent,
             settings.IdentityMode,
             settings.AmountCapMode,
             settings.GpsMode,
@@ -219,6 +227,8 @@ public class ClientService(
 
         CheckCapMargin(errors, request.CapMarginPercent);
         CheckDefaultDistance(errors, request.DefaultDistanceKm);
+        CheckTicketDeadlineDays(errors, request.TicketDeadlineDays);
+        CheckTicketAmountTolerance(errors, request.TicketAmountTolerancePercent);
         CheckMode(errors, "identityMode", request.IdentityMode, "identidad");
         CheckMode(errors, "amountCapMode", request.AmountCapMode, "monto tope");
         CheckMode(errors, "gpsMode", request.GpsMode, "presencia en la gasolinera");
@@ -239,6 +249,30 @@ public class ClientService(
         else if (RoundToStoredPrecision(margin) is < 0 or > 100)
         {
             errors["capMarginPercent"] = ["El margen del monto tope debe estar entre 0 y 100."];
+        }
+    }
+
+    private static void CheckTicketDeadlineDays(Dictionary<string, string[]> errors, int? value)
+    {
+        if (value is not int days)
+        {
+            errors["ticketDeadlineDays"] = ["Captura el plazo de comprobación."];
+        }
+        else if (days is < ClientSettingsDefaults.MinTicketDeadlineDays or > ClientSettingsDefaults.MaxTicketDeadlineDays)
+        {
+            errors["ticketDeadlineDays"] = ["El plazo de comprobación debe estar entre 1 y 90 días."];
+        }
+    }
+
+    private static void CheckTicketAmountTolerance(Dictionary<string, string[]> errors, decimal? value)
+    {
+        if (value is not decimal tolerance)
+        {
+            errors["ticketAmountTolerancePercent"] = ["Captura la tolerancia del monto del ticket."];
+        }
+        else if (RoundToStoredPrecision(tolerance) is < 0 or > 100)
+        {
+            errors["ticketAmountTolerancePercent"] = ["La tolerancia del monto del ticket debe estar entre 0 y 100."];
         }
     }
 

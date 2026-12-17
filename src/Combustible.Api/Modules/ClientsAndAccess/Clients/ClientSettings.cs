@@ -27,6 +27,12 @@ public class ClientSettings
     /// <summary>Distance the amount cap assumes when the load has no route km and the vehicle has no previous load.</summary>
     public decimal DefaultDistanceKm { get; set; }
 
+    /// <summary>Days after the load date a ticket can still be attached before the verification deadline control alerts.</summary>
+    public int TicketDeadlineDays { get; set; }
+
+    /// <summary>Largest difference (percent of the load amount) between the ticket amount and the load amount.</summary>
+    public decimal TicketAmountTolerancePercent { get; set; }
+
     public ControlMode IdentityMode { get; set; }
 
     public ControlMode AmountCapMode { get; set; }
@@ -79,6 +85,14 @@ public static class ClientSettingsDefaults
 
     /// <summary>Largest value the decimal(7,2) column can store.</summary>
     public const decimal MaxDefaultDistanceKm = 9_999.99m;
+
+    public const int TicketDeadlineDays = 5;
+
+    public const int MinTicketDeadlineDays = 1;
+
+    public const int MaxTicketDeadlineDays = 90;
+
+    public const decimal TicketAmountTolerancePercent = 1m;
 
     public const ControlMode IdentityMode = ControlMode.Blocking;
 

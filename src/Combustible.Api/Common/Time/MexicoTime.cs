@@ -7,6 +7,9 @@ public static class MexicoTime
 
     public static DateTime ToLocal(DateTimeOffset instant) => TimeZoneInfo.ConvertTime(instant, Zone).DateTime;
 
+    /// <summary>Today's date in Mexico City.</summary>
+    public static DateOnly Today(TimeProvider timeProvider) => DateOnly.FromDateTime(ToLocal(timeProvider.GetUtcNow()));
+
     /// <summary>The first instant after <paramref name="date"/> ends in Mexico City.</summary>
     public static DateTimeOffset EndOfDay(DateOnly date)
     {

@@ -14,6 +14,9 @@ public enum LoadControl
     ActualYield,
     Splitting,
     Schedule,
+    TicketDuplicate,
+    TicketAmount,
+    TicketDeadline,
 }
 
 public enum LoadCheckResult

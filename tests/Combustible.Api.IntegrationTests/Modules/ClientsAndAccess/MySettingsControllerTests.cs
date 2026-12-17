@@ -83,7 +83,7 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var update = await client.PutAsJsonAsync(
             $"/api/clients/{company.Id}/settings",
-            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 12m, priceTolerancePercent = 7m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
         update.EnsureSuccessStatusCode();
 
         var response = await GetAsync(client, company.Id);
@@ -102,7 +102,7 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         var companyB = await ActivateAsync(client, "empresa-b", "Empresa B", performance: 20m, price: 5m, km: 120m);
         (await client.PutAsJsonAsync(
             $"/api/clients/{companyA.Id}/settings",
-            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 4.5m, restrictedHoursStart = 20, restrictedHoursEnd = 5, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 4.5m, restrictedHoursStart = 20, restrictedHoursEnd = 5, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
             .EnsureSuccessStatusCode();
 
         var settingsA = (await (await GetAsync(client, companyA.Id)).Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -149,6 +149,8 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
                 restrictedHoursEnd = 6,
                 capMarginPercent = 30m,
                 defaultDistanceKm = 200m,
+                ticketDeadlineDays = 12,
+                ticketAmountTolerancePercent = 2.5m,
                 identityMode = "Informative",
                 amountCapMode = "Informative",
                 gpsMode = "Blocking",
@@ -164,11 +166,13 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
         var settings = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
         Assert.Equal(companyA.Id, settings.ClientId);
         Assert.Equal((30m, 200m), (settings.CapMarginPercent, settings.DefaultDistanceKm));
+        Assert.Equal((12, 2.5m), (settings.TicketDeadlineDays, settings.TicketAmountTolerancePercent));
         Assert.Equal(
             (ControlMode.Informative, ControlMode.Informative, ControlMode.Blocking, ControlMode.Blocking),
             (settings.IdentityMode, settings.AmountCapMode, settings.GpsMode, settings.OdometerPhotoMode));
         var other = (await (await GetAsync(superadmin, companyB.Id)).Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
         Assert.Equal((15m, 120m, ControlMode.Blocking), (other.CapMarginPercent, other.DefaultDistanceKm, other.IdentityMode));
+        Assert.Equal((5, 1m), (other.TicketDeadlineDays, other.TicketAmountTolerancePercent));
     }
 
     [Fact]
@@ -223,6 +227,8 @@ public class MySettingsControllerTests(ApiFactory factory) : IAsyncLifetime
                 restrictedHoursEnd = 6,
                 capMarginPercent = 15m,
                 defaultDistanceKm = 120m,
+                ticketDeadlineDays = 5,
+                ticketAmountTolerancePercent = 1m,
                 identityMode = "Blocking",
                 amountCapMode = "Blocking",
                 gpsMode = "Informative",

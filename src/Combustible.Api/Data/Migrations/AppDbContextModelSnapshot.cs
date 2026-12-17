@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217190432_AddAmountCapModesAndAuthorization";
+    public override string LastMigrationId => "20261217212550_AddTicketControls";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -121,6 +121,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(4, 1)
                     .HasColumnType("decimal(4,1)");
 
+                b.Property<decimal>("TicketAmountTolerancePercent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<int>("TicketDeadlineDays")
+                    .HasColumnType("int");
+
                 b.Property<DateTimeOffset?>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -147,6 +154,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_ClientSettings_RestrictedHoursStart", "[RestrictedHoursStart] >= 0 AND [RestrictedHoursStart] <= 23");
 
                         t.HasCheckConstraint("CK_ClientSettings_SplittingWindowHours", "[SplittingWindowHours] > 0 AND [SplittingWindowHours] <= 168");
+
+                        t.HasCheckConstraint("CK_ClientSettings_TicketAmountTolerancePercent", "[TicketAmountTolerancePercent] >= 0 AND [TicketAmountTolerancePercent] <= 100");
+
+                        t.HasCheckConstraint("CK_ClientSettings_TicketDeadlineDays", "[TicketDeadlineDays] >= 1 AND [TicketDeadlineDays] <= 90");
                     });
             });
 
@@ -532,6 +543,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("VehicleId");
 
                 b.HasIndex("CompanyId", "LoadDate");
+
+                b.HasIndex("CompanyId", "TicketUuid")
+                    .HasFilter("[TicketUuid] IS NOT NULL");
 
                 b.ToTable("FuelLoads", t =>
                     {

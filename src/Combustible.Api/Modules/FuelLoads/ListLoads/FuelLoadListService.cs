@@ -70,6 +70,19 @@ public class FuelLoadListService(AppDbContext db)
             total));
     }
 
+    /// <summary>One load of the company with its checks; <c>null</c> when it does not exist or belongs to another company.</summary>
+    public async Task<FuelLoadResponse?> GetAsync(Guid loadId, CancellationToken cancellationToken)
+    {
+        var row = await Rows().Where(r => r.Load.Id == loadId).SingleOrDefaultAsync(cancellationToken);
+        if (row is null)
+        {
+            return null;
+        }
+
+        var checks = await db.Set<LoadCheck>().AsNoTracking().Where(c => c.FuelLoadId == loadId).ToListAsync(cancellationToken);
+        return ToResponse(row, checks);
+    }
+
     private static FuelLoadResponse ToResponse(Row row, IEnumerable<LoadCheck> checks) => new(
         row.Load.Id,
         row.Load.CardNumber,

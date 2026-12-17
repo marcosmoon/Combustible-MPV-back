@@ -35,6 +35,7 @@ public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
         builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(100);
 
         builder.HasIndex(l => new { l.CompanyId, l.LoadDate });
+        builder.HasIndex(l => new { l.CompanyId, l.TicketUuid }).HasFilter("[TicketUuid] IS NOT NULL");
 
         builder.HasOne<Client>()
             .WithMany()

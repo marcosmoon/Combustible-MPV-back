@@ -42,10 +42,10 @@ public class FuelLoad
     /// <summary>Km driven on the route of the day, when the dispatcher reports it.</summary>
     public decimal? RouteKm { get; init; }
 
-    /// <summary>CFDI ticket UUID in upper case, when the voucher has one.</summary>
-    public string? TicketUuid { get; init; }
+    /// <summary>CFDI ticket UUID in upper case, when the voucher has one; it can be attached after the capture.</summary>
+    public string? TicketUuid { get; set; }
 
-    public decimal? TicketAmount { get; init; }
+    public decimal? TicketAmount { get; set; }
 
     /// <summary>Pre-validation flags: selfie matches, location is on the station, odometer photo taken with the camera.</summary>
     public bool FaceMatch { get; init; }

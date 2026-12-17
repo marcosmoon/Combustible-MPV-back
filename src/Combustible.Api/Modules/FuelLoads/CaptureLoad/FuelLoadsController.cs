@@ -3,6 +3,7 @@ using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 using Combustible.Api.Modules.FuelLoads.ListLoads;
+using Combustible.Api.Modules.FuelLoads.TicketControls;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,7 +13,7 @@ namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
 [ApiController]
 [Route("api/fuel-loads")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService service, FuelLoadListService listService)
+public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService service, FuelLoadListService listService, AttachTicketService attachTicketService)
     : CompanyScopedControllerBase(currentCompany, "sus cargas")
 {
     [HttpGet]
@@ -41,6 +42,22 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
         CaptureFuelLoadRequest request,
         CancellationToken cancellationToken) =>
         RunAsync(service.CaptureAsync, request, cancellationToken);
+
+    /// <summary>Attaches the CFDI ticket of a load captured without one and re-evaluates its ticket controls.</summary>
+    [HttpPut("{id:guid}/ticket")]
+    public async Task<ActionResult<FuelLoadResponse>> AttachTicket(
+        Guid id,
+        AttachTicketRequest request,
+        CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await attachTicketService.AttachAsync(id, request, cancellationToken));
+    }
 
     /// <summary>Runs the capture and its controls without saving anything.</summary>
     [HttpPost("preview")]
