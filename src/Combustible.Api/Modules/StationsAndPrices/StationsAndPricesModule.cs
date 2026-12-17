@@ -1,3 +1,4 @@
+using Combustible.Api.Modules.StationsAndPrices.Lookup;
 using Combustible.Api.Modules.StationsAndPrices.PriceImport;
 using Combustible.Api.Modules.StationsAndPrices.ReferencePrices;
 using Combustible.Api.Modules.StationsAndPrices.Stations.RegisterStation;
@@ -10,5 +11,6 @@ public static class StationsAndPricesModule
         services
             .AddScoped<CnePriceImporter>()
             .AddScoped<ReferencePriceCalculator>()
+            .AddScoped<PriceLookup>()
             .AddScoped<ManualStationService>();
 }

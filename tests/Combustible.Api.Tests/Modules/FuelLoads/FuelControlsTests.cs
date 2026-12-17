@@ -35,13 +35,10 @@ public class FuelControlsTests
         Assert.Equal("El conductor no tiene vehículo habitual.", outcome.Reason);
     }
 
-    public static TheoryData<LoadControl> PendingControls => new(LoadControl.FuelPrice, LoadControl.ExpectedConsumption);
-
-    [Theory]
-    [MemberData(nameof(PendingControls))]
-    public void WithDriverAndVehicle_IsNotEvaluatedBecauseTheControlIsNotAvailableYet(LoadControl control)
+    [Fact]
+    public void ExpectedConsumption_WithDriverAndVehicle_IsNotEvaluatedBecauseTheControlIsNotAvailableYet()
     {
-        var outcome = FuelControls.Check(control, Complete);
+        var outcome = FuelControls.Check(LoadControl.ExpectedConsumption, Complete);
 
         Assert.Equal(LoadCheckResult.NotEvaluated, outcome.Result);
         Assert.Equal("Control aún no disponible.", outcome.Reason);
@@ -115,6 +112,109 @@ public class FuelControlsTests
         Assert.Equal("El vehículo no tiene capacidad de tanque.", outcome.Reason);
         Assert.Null(outcome.Values);
         Assert.Null(outcome.Formula);
+    }
+
+    private static ControlInput WithPrice(
+        decimal price,
+        decimal? reference,
+        decimal tolerance = 5m,
+        LoadCheckValueOrigin? origin = LoadCheckValueOrigin.Station) =>
+        new(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            PricePerLiter: price,
+            ReferencePrice: reference,
+            ReferenceOrigin: origin,
+            PriceTolerancePercent: tolerance);
+
+    [Fact]
+    public void FuelPrice_TenPercentOverTheReferenceWithFivePercentTolerance_IsAMediumAlertWithValuesAndStationOrigin()
+    {
+        var outcome = FuelControls.CheckFuelPrice(WithPrice(26.4m, 24m));
+
+        Assert.Equal(LoadCheckResult.Alert, outcome.Result);
+        Assert.Equal(LoadCheckSeverity.Medium, outcome.Severity);
+        Assert.Null(outcome.Reason);
+        Assert.Equal("precio por litro > referencia × (1 + tolerancia)", outcome.Formula);
+        Assert.Equal(
+            [
+                new LoadCheckValue("Precio del ticket", 26.4m, "MXN/L", LoadCheckValueOrigin.Ticket),
+                new LoadCheckValue("Precio de referencia", 24m, "MXN/L", LoadCheckValueOrigin.Station),
+                new LoadCheckValue("Tolerancia de precio", 5m, "%", LoadCheckValueOrigin.ClientSettings),
+                new LoadCheckValue("Límite", 25.2m, "MXN/L", LoadCheckValueOrigin.Calculated),
+            ],
+            outcome.Values);
+    }
+
+    [Fact]
+    public void FuelPrice_EqualToTheLimit_Passes()
+    {
+        var outcome = FuelControls.CheckFuelPrice(WithPrice(25.2m, 24m));
+
+        Assert.Equal(LoadCheckResult.Passed, outcome.Result);
+        Assert.Null(outcome.Severity);
+        Assert.Equal(4, outcome.Values!.Count);
+    }
+
+    [Fact]
+    public void FuelPrice_OneThousandthOverTheLimit_IsAnAlert()
+    {
+        Assert.Equal(LoadCheckResult.Alert, FuelControls.CheckFuelPrice(WithPrice(25.201m, 24m)).Result);
+    }
+
+    [Fact]
+    public void FuelPrice_WithZeroTolerance_AlertsAnyPriceAboveTheReference()
+    {
+        Assert.Equal(LoadCheckResult.Passed, FuelControls.CheckFuelPrice(WithPrice(24m, 24m, 0m)).Result);
+        Assert.Equal(LoadCheckResult.Alert, FuelControls.CheckFuelPrice(WithPrice(24.001m, 24m, 0m)).Result);
+    }
+
+    [Fact]
+    public void FuelPrice_RoundsTheLimitToThreeDecimalsAndComparesAgainstTheRoundedLimit()
+    {
+        // 23.025 x 1.05 = 24.17625 -> 24.176
+        var outcome = FuelControls.CheckFuelPrice(WithPrice(24.176m, 23.025m));
+
+        Assert.Equal(LoadCheckResult.Passed, outcome.Result);
+        Assert.Equal(24.176m, outcome.Values![3].Value);
+    }
+
+    [Fact]
+    public void FuelPrice_WithAZoneReference_KeepsTheZoneOrigin()
+    {
+        var outcome = FuelControls.CheckFuelPrice(WithPrice(30m, 24m, origin: LoadCheckValueOrigin.Zone));
+
+        Assert.Equal(LoadCheckResult.Alert, outcome.Result);
+        Assert.Equal(LoadCheckValueOrigin.Zone, outcome.Values![1].Origin);
+    }
+
+    [Fact]
+    public void FuelPrice_WithoutReference_IsNotEvaluatedWithItsReason()
+    {
+        var outcome = FuelControls.CheckFuelPrice(WithPrice(30m, null, origin: null));
+
+        Assert.Equal(LoadCheckResult.NotEvaluated, outcome.Result);
+        Assert.Equal("No hay precio de referencia para la estación ni para su zona.", outcome.Reason);
+        Assert.Null(outcome.Values);
+        Assert.Null(outcome.Formula);
+    }
+
+    [Fact]
+    public void FuelPrice_WithoutDriverOrVehicle_KeepsTheExistingReasonsEvenWithAReference()
+    {
+        var withoutDriver = FuelControls.CheckFuelPrice(new ControlInput(null, null, PricePerLiter: 30m, ReferencePrice: 24m, ReferenceOrigin: LoadCheckValueOrigin.Station));
+        var withoutVehicle = FuelControls.CheckFuelPrice(new ControlInput(Guid.NewGuid(), null, PricePerLiter: 30m, ReferencePrice: 24m, ReferenceOrigin: LoadCheckValueOrigin.Station));
+
+        Assert.Equal("La tarjeta no pertenece a ningún conductor.", withoutDriver.Reason);
+        Assert.Equal("El conductor no tiene vehículo habitual.", withoutVehicle.Reason);
+    }
+
+    [Fact]
+    public void FuelPrice_WithDriverAndVehicleButNoReference_IsNotEvaluatedByTheDispatcherToo()
+    {
+        Assert.Equal(
+            "No hay precio de referencia para la estación ni para su zona.",
+            FuelControls.Check(LoadControl.FuelPrice, Complete).Reason);
     }
 
     [Fact]
