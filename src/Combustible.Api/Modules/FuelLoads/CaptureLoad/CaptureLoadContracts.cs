@@ -36,6 +36,7 @@ public record FuelLoadResponse(
     bool FaceMatch,
     bool GpsOnStation,
     bool OdometerPhoto,
+    LoadAuthorization Authorization,
     Guid? DriverId,
     string? DriverName,
     Guid? VehicleId,

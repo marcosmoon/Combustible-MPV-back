@@ -17,6 +17,7 @@ public class FuelLoadListService(AppDbContext db)
     public async Task<Outcome<PagedResponse<FuelLoadResponse>>> ListAsync(
         Guid? vehicleId,
         bool onlyAlerts,
+        LoadAuthorization? authorization,
         int page,
         int pageSize,
         CancellationToken cancellationToken)
@@ -30,6 +31,11 @@ public class FuelLoadListService(AppDbContext db)
         if (vehicleId is { } filterId)
         {
             query = query.Where(r => r.Load.VehicleId == filterId);
+        }
+
+        if (authorization is { } filterAuthorization)
+        {
+            query = query.Where(r => r.Load.Authorization == filterAuthorization);
         }
 
         if (onlyAlerts)
@@ -82,6 +88,7 @@ public class FuelLoadListService(AppDbContext db)
         row.Load.FaceMatch,
         row.Load.GpsOnStation,
         row.Load.OdometerPhoto,
+        row.Load.Authorization,
         row.Load.DriverId,
         row.DriverName,
         row.Load.VehicleId,

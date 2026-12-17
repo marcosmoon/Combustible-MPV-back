@@ -34,6 +34,10 @@ public class LoadCheckRulesTests
         var checks = new[]
         {
             Check(LoadControl.Schedule),
+            Check(LoadControl.AmountCap),
+            Check(LoadControl.Gps),
+            Check(LoadControl.OdometerPhoto),
+            Check(LoadControl.Identity),
             Check(LoadControl.ExpectedConsumption),
             Check(LoadControl.Splitting),
             Check(LoadControl.TankCapacity),

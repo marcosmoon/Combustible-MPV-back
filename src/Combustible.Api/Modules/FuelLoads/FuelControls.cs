@@ -26,7 +26,14 @@ public record ControlInput(
     DateOnly? OtherLoadDate = null,
     TimeOnly? OtherLoadTime = null,
     int RestrictedHoursStart = 0,
-    int RestrictedHoursEnd = 0);
+    int RestrictedHoursEnd = 0,
+    bool FaceMatch = true,
+    bool GpsOnStation = true,
+    bool OdometerPhoto = true,
+    decimal Amount = 0,
+    decimal? RouteKm = null,
+    decimal CapMarginPercent = 0,
+    decimal DefaultDistanceKm = 0);
 
 public record ControlOutcome(
     LoadCheckResult Result,
@@ -57,9 +64,100 @@ public static class FuelControls
     public const string ActualYieldFormula = "km ÷ litros < rendimiento × (1 − tolerancia)";
     public const string SplittingFormula = "otra carga del vehículo a ≤ ventana de fraccionamiento";
     public const string ScheduleFormula = "la hora de la carga cae en el horario restringido";
+    public const string IdentityFormula = "la selfie no coincide con la de referencia";
+    public const string GpsFormula = "la ubicación no está dentro del radio de la estación";
+    public const string OdometerPhotoFormula = "la foto del odómetro no se tomó con la cámara";
+    public const string AmountCapFormula = "importe > mín(distancia ÷ rendimiento, tanque) × precio de referencia × (1 + margen)";
+    public const decimal MinimumDaysForDistance = 0.25m;
     public const string TankFormula = "litros > capacidad del tanque";
     public const string PriceFormula = "precio por litro > referencia × (1 + tolerancia)";
     public const string ExpectedConsumptionFormula = "litros del día > litros esperados × (1 + tolerancia)";
+
+    public static ControlOutcome CheckIdentity(ControlInput input) =>
+        FlagControl(input.FaceMatch, LoadCheckSeverity.Critical, IdentityFormula);
+
+    public static ControlOutcome CheckGps(ControlInput input) =>
+        FlagControl(input.GpsOnStation, LoadCheckSeverity.Critical, GpsFormula);
+
+    public static ControlOutcome CheckOdometerPhoto(ControlInput input) =>
+        FlagControl(input.OdometerPhoto, LoadCheckSeverity.Medium, OdometerPhotoFormula);
+
+    /// <summary>
+    /// Amount cap: expected liters = min(distance ÷ combined yield, tank) and cap = liters × reference price × (1 + margin).
+    /// Distance is the route km of the load; else days since the vehicle's previous authorized load (at least 0.25) × km per day;
+    /// else the company default distance. The cap is computed from the unrounded liters and rounded to 2 decimals, like the
+    /// amount, and a load over the cap alerts; equal to the cap passes.
+    /// </summary>
+    public static ControlOutcome CheckAmountCap(ControlInput input)
+    {
+        if (input.VehicleId is null)
+        {
+            return ControlOutcome.NotEvaluated(NoLoadVehicleReason);
+        }
+
+        if (input.KmPerLiter is not { } kmPerLiter || kmPerLiter <= 0 || input.KmPerLiterOrigin is not { } yieldOrigin)
+        {
+            return ControlOutcome.NotEvaluated(NoYieldReason);
+        }
+
+        if (input.TankLiters is not { } tank || input.TankOrigin is not { } tankOrigin)
+        {
+            return ControlOutcome.NotEvaluated(NoTankReason);
+        }
+
+        if (input.ReferencePrice is not { } reference || input.ReferenceOrigin is not { } referenceOrigin)
+        {
+            return ControlOutcome.NotEvaluated(NoReferencePriceReason);
+        }
+
+        var values = new List<LoadCheckValue>();
+        var distance = ExpectedDistance(input, values);
+        var rawLiters = Math.Min(distance / kmPerLiter, tank);
+        var liters = Math.Round(rawLiters, 2, MidpointRounding.AwayFromZero);
+        var cap = Math.Round(rawLiters * reference * (1 + input.CapMarginPercent / 100m), 2, MidpointRounding.AwayFromZero);
+        values.AddRange(
+        [
+            new("Rendimiento", kmPerLiter, "km/L", yieldOrigin),
+            new("Capacidad del tanque", tank, "L", tankOrigin),
+            new("Litros esperados", liters, "L", LoadCheckValueOrigin.Calculated),
+            new("Precio de referencia", reference, "MXN/L", referenceOrigin),
+            new("Margen", input.CapMarginPercent, "%", LoadCheckValueOrigin.ClientSettings),
+            new("Monto tope", cap, "MXN", LoadCheckValueOrigin.Calculated),
+            new("Monto de la carga", input.Amount, "MXN", LoadCheckValueOrigin.Capture),
+        ]);
+        return input.Amount > cap
+            ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Critical, null, AmountCapFormula, values)
+            : new ControlOutcome(LoadCheckResult.Passed, null, null, AmountCapFormula, values);
+    }
+
+    /// <summary>Adds the "Distancia esperada" value (and the days and km per day behind it when they are used) and returns the distance.</summary>
+    private static decimal ExpectedDistance(ControlInput input, List<LoadCheckValue> values)
+    {
+        if (input.RouteKm is { } routeKm)
+        {
+            values.Add(new("Distancia esperada", routeKm, "km", LoadCheckValueOrigin.Capture));
+            return routeKm;
+        }
+
+        if (input.LoadDate is { } loadDate && input.PreviousLoadDate is { } previousDate
+            && input.KmPerDay is { } kmPerDay && input.KmPerDayOrigin is { } kmPerDayOrigin)
+        {
+            var days = Math.Max(loadDate.DayNumber - previousDate.DayNumber, MinimumDaysForDistance);
+            var distance = Math.Round(days * kmPerDay, 2, MidpointRounding.AwayFromZero);
+            values.Add(new("Días desde la carga anterior", days, "días", LoadCheckValueOrigin.Calculated));
+            values.Add(new("Km por día", kmPerDay, "km/día", kmPerDayOrigin));
+            values.Add(new("Distancia esperada", distance, "km", LoadCheckValueOrigin.Calculated));
+            return distance;
+        }
+
+        values.Add(new("Distancia esperada", input.DefaultDistanceKm, "km", LoadCheckValueOrigin.ClientSettings));
+        return input.DefaultDistanceKm;
+    }
+
+    private static ControlOutcome FlagControl(bool passed, LoadCheckSeverity severity, string formula) =>
+        passed
+            ? new ControlOutcome(LoadCheckResult.Passed, null, null, formula)
+            : new ControlOutcome(LoadCheckResult.Alert, severity, null, formula);
 
     public static ControlOutcome CheckTankCapacity(ControlInput input)
     {
@@ -294,6 +392,10 @@ public static class FuelControls
 
     public static ControlOutcome Check(LoadControl control, ControlInput input) => control switch
     {
+        LoadControl.Identity => CheckIdentity(input),
+        LoadControl.Gps => CheckGps(input),
+        LoadControl.OdometerPhoto => CheckOdometerPhoto(input),
+        LoadControl.AmountCap => CheckAmountCap(input),
         LoadControl.TankCapacity => CheckTankCapacity(input),
         LoadControl.FuelPrice => CheckFuelPrice(input),
         LoadControl.ExpectedConsumption => CheckExpectedConsumption(input),

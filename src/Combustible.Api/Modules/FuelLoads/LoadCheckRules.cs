@@ -1,3 +1,5 @@
+using Combustible.Api.Modules.ClientsAndAccess.Clients;
+
 namespace Combustible.Api.Modules.FuelLoads;
 
 public record LoadCheckResponse(
@@ -10,7 +12,13 @@ public record LoadCheckResponse(
 
 public static class LoadCheckRules
 {
-    public static readonly IReadOnlyList<LoadControl> Controls =
+    /// <summary>Evaluated before reconciliation; none of them needs the neighbours of the load.</summary>
+    public static readonly IReadOnlyList<LoadControl> PreAuthorizationControls =
+        [LoadControl.Identity, LoadControl.Gps, LoadControl.OdometerPhoto, LoadControl.AmountCap];
+
+    public const string UnauthorizedReason = "Carga no autorizada.";
+
+    public static readonly IReadOnlyList<LoadControl> ReconciliationControls =
         [
             LoadControl.TankCapacity,
             LoadControl.FuelPrice,
@@ -20,6 +28,28 @@ public static class LoadCheckRules
             LoadControl.Splitting,
             LoadControl.Schedule,
         ];
+
+    public static readonly IReadOnlyList<LoadControl> Controls = [.. PreAuthorizationControls, .. ReconciliationControls];
+
+    /// <summary>
+    /// A load is unauthorized when any pre-authorization control alerted and the company set its mode to Blocking;
+    /// an informative alert only raises the alert.
+    /// </summary>
+    public static LoadAuthorization Authorize(
+        IReadOnlyDictionary<LoadControl, ControlOutcome> outcomes,
+        CompanySettings settings) =>
+        outcomes.Any(o => o.Value.Result == LoadCheckResult.Alert && ModeOf(o.Key, settings) == ControlMode.Blocking)
+            ? LoadAuthorization.Unauthorized
+            : LoadAuthorization.Authorized;
+
+    private static ControlMode? ModeOf(LoadControl control, CompanySettings settings) => control switch
+    {
+        LoadControl.Identity => settings.IdentityMode,
+        LoadControl.Gps => settings.GpsMode,
+        LoadControl.OdometerPhoto => settings.OdometerPhotoMode,
+        LoadControl.AmountCap => settings.AmountCapMode,
+        _ => null,
+    };
 
     /// <summary>Overall result of a load: any alert wins, then any unevaluated control, otherwise passed.</summary>
     public static LoadCheckResult Evaluation(IEnumerable<LoadCheckResult> results)

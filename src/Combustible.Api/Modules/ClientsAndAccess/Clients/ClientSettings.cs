@@ -21,6 +21,20 @@ public class ClientSettings
     /// <summary>Hour (0-23) the restricted schedule ends; the window crosses midnight when it is before the start.</summary>
     public byte RestrictedHoursEnd { get; set; }
 
+    /// <summary>Margin (percent) over the expected amount before a load exceeds the amount cap.</summary>
+    public decimal CapMarginPercent { get; set; }
+
+    /// <summary>Distance the amount cap assumes when the load has no route km and the vehicle has no previous load.</summary>
+    public decimal DefaultDistanceKm { get; set; }
+
+    public ControlMode IdentityMode { get; set; }
+
+    public ControlMode AmountCapMode { get; set; }
+
+    public ControlMode GpsMode { get; set; }
+
+    public ControlMode OdometerPhotoMode { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public required string CreatedBy { get; init; }
@@ -28,6 +42,13 @@ public class ClientSettings
     public DateTimeOffset? UpdatedAt { get; set; }
 
     public string? UpdatedBy { get; set; }
+}
+
+/// <summary>Whether a failed pre-authorization control stops the load (<c>Blocking</c>) or only raises an alert (<c>Informative</c>).</summary>
+public enum ControlMode
+{
+    Blocking,
+    Informative,
 }
 
 public static class ClientSettingsDefaults
@@ -51,4 +72,19 @@ public static class ClientSettingsDefaults
     public const byte RestrictedHoursEnd = 6;
 
     public const int MaxHour = 23;
+
+    public const decimal CapMarginPercent = 15m;
+
+    public const decimal DefaultDistanceKm = 120m;
+
+    /// <summary>Largest value the decimal(7,2) column can store.</summary>
+    public const decimal MaxDefaultDistanceKm = 9_999.99m;
+
+    public const ControlMode IdentityMode = ControlMode.Blocking;
+
+    public const ControlMode AmountCapMode = ControlMode.Blocking;
+
+    public const ControlMode GpsMode = ControlMode.Informative;
+
+    public const ControlMode OdometerPhotoMode = ControlMode.Informative;
 }

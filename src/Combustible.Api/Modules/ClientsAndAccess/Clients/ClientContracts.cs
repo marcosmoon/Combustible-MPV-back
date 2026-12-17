@@ -15,6 +15,12 @@ public record ClientSettingsResponse(
     decimal SplittingWindowHours,
     int RestrictedHoursStart,
     int RestrictedHoursEnd,
+    decimal CapMarginPercent,
+    decimal DefaultDistanceKm,
+    ControlMode IdentityMode,
+    ControlMode AmountCapMode,
+    ControlMode GpsMode,
+    ControlMode OdometerPhotoMode,
     DateTimeOffset? UpdatedAt,
     string? UpdatedBy);
 
@@ -24,7 +30,13 @@ public record UpdateClientSettingsRequest(
     decimal? DefaultKmPerDay,
     decimal? SplittingWindowHours,
     int? RestrictedHoursStart,
-    int? RestrictedHoursEnd);
+    int? RestrictedHoursEnd,
+    decimal? CapMarginPercent,
+    decimal? DefaultDistanceKm,
+    ControlMode? IdentityMode,
+    ControlMode? AmountCapMode,
+    ControlMode? GpsMode,
+    ControlMode? OdometerPhotoMode);
 
 public enum ActivateClientStatus
 {

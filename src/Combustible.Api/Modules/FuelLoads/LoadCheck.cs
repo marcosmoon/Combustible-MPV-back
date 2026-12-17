@@ -1,7 +1,12 @@
 namespace Combustible.Api.Modules.FuelLoads;
 
+/// <summary>Controls in stage order: pre-authorization first, then reconciliation. The responses list them in this order.</summary>
 public enum LoadControl
 {
+    Identity,
+    Gps,
+    OdometerPhoto,
+    AmountCap,
     TankCapacity,
     FuelPrice,
     ExpectedConsumption,

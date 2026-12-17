@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.Fleet.Vehicles;
@@ -12,7 +14,8 @@ namespace Combustible.Api.Modules.FuelLoads.SequenceControls;
 /// the rows of the load itself, of the next load of the vehicle (its previous load changed) and of the loads inside
 /// the splitting window. Order of the loads of a vehicle: date, time, creation instant, id. It writes the
 /// <c>LoadChecks</c> rows (creating or updating them) but never saves; the caller saves in its own transaction.
-/// To correct a load's vehicle, call it once for the old vehicle and once for the new one.
+/// To correct a load's vehicle, call it once for the old vehicle and once for the new one. Unauthorized loads are not
+/// part of the sequence: they are never evaluated here nor used as neighbours.
 /// </summary>
 public class VehicleSequenceEvaluator(
     AppDbContext db,
@@ -119,34 +122,53 @@ public class VehicleSequenceEvaluator(
     private Task<List<LoadMoment>> LoadsBetweenAsync(Guid vehicleId, DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
         db.Set<FuelLoad>()
             .AsNoTracking()
-            .Where(l => l.VehicleId == vehicleId && l.LoadDate >= from && l.LoadDate <= to)
+            .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate >= from && l.LoadDate <= to)
             .Select(l => new LoadMoment(l.Id, l.CompanyId, vehicleId, l.DriverId, l.Liters, l.LoadDate, l.LoadTime, l.CreatedAt, l.Odometer))
             .ToListAsync(cancellationToken);
 
     private Task<LoadMoment?> NextLoadAsync(Guid vehicleId, LoadPosition p, CancellationToken cancellationToken) =>
         db.Set<FuelLoad>()
             .AsNoTracking()
-            .Where(l => l.VehicleId == vehicleId
-                && (l.LoadDate > p.Date
-                    || (l.LoadDate == p.Date && (l.LoadTime > p.Time
-                        || (l.LoadTime == p.Time && (l.CreatedAt > p.CreatedAt
-                            || (l.CreatedAt == p.CreatedAt && l.Id.CompareTo(p.Id) > 0)))))))
+            .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized)
+            .Where(IsAfter(p))
             .OrderBy(l => l.LoadDate).ThenBy(l => l.LoadTime).ThenBy(l => l.CreatedAt).ThenBy(l => l.Id)
             .Select(l => new LoadMoment(l.Id, l.CompanyId, vehicleId, l.DriverId, l.Liters, l.LoadDate, l.LoadTime, l.CreatedAt, l.Odometer))
             .FirstOrDefaultAsync(cancellationToken);
 
-    /// <summary>Odometer of the latest earlier load of the same vehicle that has one; <c>null</c> when there is none.</summary>
+    /// <summary>Odometer of the latest earlier authorized load of the same vehicle that has one; <c>null</c> when there is none.</summary>
     private Task<int?> PreviousOdometerAsync(LoadMoment load, CancellationToken cancellationToken) =>
         db.Set<FuelLoad>()
             .AsNoTracking()
-            .Where(l => l.VehicleId == load.VehicleId && l.Odometer != null
-                && (l.LoadDate < load.LoadDate
-                    || (l.LoadDate == load.LoadDate && (l.LoadTime < load.LoadTime
-                        || (l.LoadTime == load.LoadTime && (l.CreatedAt < load.CreatedAt
-                            || (l.CreatedAt == load.CreatedAt && l.Id.CompareTo(load.Id) < 0)))))))
+            .Where(l => l.VehicleId == load.VehicleId && l.Authorization == LoadAuthorization.Authorized && l.Odometer != null)
+            .Where(IsBefore(new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id)))
             .OrderByDescending(l => l.LoadDate).ThenByDescending(l => l.LoadTime).ThenByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id)
             .Select(l => l.Odometer)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// Date of the latest authorized load of the vehicle before <paramref name="position"/> (same order as the sequence:
+    /// date, time, creation instant, id); <c>null</c> when it has none. Used by the amount cap at capture time.
+    /// </summary>
+    public Task<DateOnly?> PreviousLoadDateAsync(Guid vehicleId, LoadPosition position, CancellationToken cancellationToken) =>
+        db.Set<FuelLoad>()
+            .AsNoTracking()
+            .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized)
+            .Where(IsBefore(position))
+            .OrderByDescending(l => l.LoadDate).ThenByDescending(l => l.LoadTime).ThenByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id)
+            .Select(l => (DateOnly?)l.LoadDate)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static Expression<Func<FuelLoad, bool>> IsBefore(LoadPosition p) =>
+        l => l.LoadDate < p.Date
+            || (l.LoadDate == p.Date && (l.LoadTime < p.Time
+                || (l.LoadTime == p.Time && (l.CreatedAt < p.CreatedAt
+                    || (l.CreatedAt == p.CreatedAt && l.Id.CompareTo(p.Id) < 0)))));
+
+    private static Expression<Func<FuelLoad, bool>> IsAfter(LoadPosition p) =>
+        l => l.LoadDate > p.Date
+            || (l.LoadDate == p.Date && (l.LoadTime > p.Time
+                || (l.LoadTime == p.Time && (l.CreatedAt > p.CreatedAt
+                    || (l.CreatedAt == p.CreatedAt && l.Id.CompareTo(p.Id) > 0)))));
 
     private static LoadCheckValueOrigin OriginOf(VehicleValueSource source) => source switch
     {
