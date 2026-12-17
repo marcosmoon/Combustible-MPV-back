@@ -8,10 +8,14 @@ using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.Fleet.Drivers;
+using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.FuelLoads.CaptureLoad;
 using Combustible.Api.Modules.StationsAndPrices.States;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
+using Combustible.Api.Modules.VehicleReference.FuelTypes;
+using Combustible.Api.Modules.VehicleReference.VehicleModels;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +36,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     private ClientResponse companyA = null!;
     private ClientResponse companyB = null!;
     private FuelStationResponse station = null!;
+    private VehicleModelResponse model = null!;
     private Guid stateId;
 
     public async Task InitializeAsync()
@@ -43,6 +48,15 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         companyB = await ActivateAsync("empresa-b", "Empresa B");
         stateId = await QueryAsync(db => db.Set<State>().Where(s => s.CveEnt == "22").Select(s => s.Id).SingleAsync());
         station = await CreateStationAsync("ESTACION PRUEBA");
+        model = await ReadAsync<VehicleModelResponse>(await superadmin.PostAsJsonAsync("/api/vehicle-models", new
+        {
+            brand = "Nissan",
+            model = "Versa",
+            year = 2024,
+            fuelTypeId = FuelType.MagnaId,
+            combinedKmPerLiter = 15m,
+            tankLiters = 41m,
+        }));
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -156,6 +170,113 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Single(fromCompanyA);
     }
 
+    [Fact]
+    public async Task Capture_ResolvesTheDriverOwnerOfTheCardAndItsUsualVehicle()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var driver = await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Equal(driver.Id, created.DriverId);
+        Assert.Equal("Ana", created.DriverName);
+        Assert.Equal(vehicle.Id, created.VehicleId);
+        Assert.Equal("ABC-123", created.VehiclePlate);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Equal(driver.Id, saved.DriverId);
+        Assert.Equal(vehicle.Id, saved.VehicleId);
+    }
+
+    [Fact]
+    public async Task Capture_WithCardThatHasNoDriver_SavesTheLoadWithoutDriverOrVehicle()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Null(created.DriverId);
+        Assert.Null(created.DriverName);
+        Assert.Null(created.VehicleId);
+        Assert.Null(created.VehiclePlate);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Null(saved.DriverId);
+        Assert.Null(saved.VehicleId);
+    }
+
+    [Fact]
+    public async Task Capture_WithDriverWithoutUsualVehicle_StoresTheDriverWithoutVehicle()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var driver = await CreateDriverAsync(companyA.Id, "user-ana", null, "QR0001");
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Equal(driver.Id, created.DriverId);
+        Assert.Equal("Ana", created.DriverName);
+        Assert.Null(created.VehicleId);
+        Assert.Null(created.VehiclePlate);
+    }
+
+    [Fact]
+    public async Task Capture_KeepsTheResolvedDriverAndVehicle_WhenTheCardOrAssignmentChanges()
+    {
+        RegisterCorporateUser("user-ana", "QR0001", "QR0002");
+        var originalVehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        var driver = await CreateDriverAsync(companyA.Id, "user-ana", originalVehicle.Id, "QR0001");
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        var otherVehicle = await CreateVehicleAsync(companyA.Id, "XYZ-789");
+        (await SendAsync(
+            HttpMethod.Put,
+            $"/api/drivers/{driver.Id}/assignment",
+            companyA.Id,
+            new { vehicleId = otherVehicle.Id, cardNumber = "QR0002" })).EnsureSuccessStatusCode();
+
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().SingleAsync());
+        Assert.Equal("QR0001", saved.CardNumber);
+        Assert.Equal(driver.Id, saved.DriverId);
+        Assert.Equal(originalVehicle.Id, saved.VehicleId);
+    }
+
+    [Fact]
+    public async Task Capture_DoesNotResolveADriverOfAnotherCompany()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+        factory.CorporateDirectory.Users["empresa-b"] = [new CorporateUser("user-beto", "Beto", null)];
+        factory.CorporateDirectory.Cards["empresa-b"] = [new CorporateCard("user-beto", "QR0002")];
+        var vehicleB = await CreateVehicleAsync(companyB.Id, "BBB-222");
+        var beto = await CreateDriverAsync(companyB.Id, "user-beto", vehicleB.Id, "QR0002");
+
+        var withCardOfA = await CaptureInCompanyBAsync("QR0001");
+        var withOwnCard = await CaptureInCompanyBAsync("QR0002");
+
+        Assert.Null(withCardOfA.DriverId);
+        Assert.Null(withCardOfA.VehicleId);
+        Assert.Equal((beto.Id, vehicleB.Id), (withOwnCard.DriverId, withOwnCard.VehicleId));
+    }
+
+    [Fact]
+    public async Task Capture_WhenTheCorporateDirectoryIsDown_Returns503AndSavesNothing()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+        factory.CorporateDirectory.Unavailable = true;
+
+        var response = await SendAsync(HttpMethod.Post, "/api/fuel-loads", companyA.Id, new
+        {
+            cardNumber = "QR0001",
+            fuelStationId = station.Id,
+            loadDate = Today,
+            amount = 500m,
+            pricePerLiter = 25m,
+        });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Empty(await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().ToListAsync()));
+    }
+
     private async Task<FuelStationResponse> CreateStationAsync(string name) =>
         await ReadAsync<FuelStationResponse>(await SendAsync(
             HttpMethod.Post,
@@ -174,6 +295,44 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             "/api/fuel-loads",
             companyA.Id,
             new { cardNumber, fuelStationId = stationId, loadDate, amount, pricePerLiter }));
+
+    private async Task<FuelLoadResponse> CaptureInCompanyBAsync(string cardNumber) =>
+        await ReadAsync<FuelLoadResponse>(await SendAsync(
+            HttpMethod.Post,
+            "/api/fuel-loads",
+            companyB.Id,
+            new { cardNumber, fuelStationId = station.Id, loadDate = Today, amount = 500m, pricePerLiter = 25m }));
+
+    private void RegisterCorporateUser(string corporateUserId, params string[] cards)
+    {
+        factory.CorporateDirectory.Users["empresa-a"] = [new CorporateUser(corporateUserId, "Ana", null)];
+        factory.CorporateDirectory.Cards["empresa-a"] = [.. cards.Select(card => new CorporateCard(corporateUserId, card))];
+    }
+
+    private async Task<DriverResponse> CreateDriverAsync(
+        Guid companyId,
+        string corporateUserId,
+        Guid? vehicleId,
+        string? cardNumber)
+    {
+        var driver = await ReadAsync<DriverResponse>(await SendAsync(
+            HttpMethod.Post,
+            "/api/drivers",
+            companyId,
+            new { corporateUserId }));
+        return await ReadAsync<DriverResponse>(await SendAsync(
+            HttpMethod.Put,
+            $"/api/drivers/{driver.Id}/assignment",
+            companyId,
+            new { vehicleId, cardNumber }));
+    }
+
+    private async Task<VehicleResponse> CreateVehicleAsync(Guid companyId, string plate) =>
+        await ReadAsync<VehicleResponse>(await SendAsync(
+            HttpMethod.Post,
+            "/api/vehicles",
+            companyId,
+            new { plate, vehicleModelId = model.Id }));
 
     private async Task<ClientResponse> ActivateAsync(string externalId, string name)
     {

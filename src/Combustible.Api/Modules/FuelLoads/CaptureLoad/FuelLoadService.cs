@@ -4,13 +4,18 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
 
-public class FuelLoadService(AppDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+public class FuelLoadService(
+    AppDbContext db,
+    DriverLookup driverLookup,
+    ICurrentUser currentUser,
+    TimeProvider timeProvider)
 {
     private const int MaxCardNumberLength = 50;
     private const decimal MaxAmount = 9_999_999_999.99m;
@@ -99,11 +104,17 @@ public class FuelLoadService(AppDbContext db, ICurrentUser currentUser, TimeProv
             });
         }
 
+        // The driver and the usual vehicle are snapshotted now so later card or assignment
+        // changes never rewrite the load. An unknown card or vehicle saves the load without them.
+        var resolution = await driverLookup.ResolveByCardAsync(companyId, cardNumber, cancellationToken);
+
         var load = new FuelLoad
         {
             Id = Guid.NewGuid(),
             CompanyId = companyId,
             CardNumber = cardNumber,
+            DriverId = resolution.DriverId,
+            VehicleId = resolution.VehicleId,
             FuelStationId = stationId!.Value,
             LoadDate = loadDate!.Value,
             Amount = amount!.Value,
@@ -121,7 +132,11 @@ public class FuelLoadService(AppDbContext db, ICurrentUser currentUser, TimeProv
             stationName,
             load.LoadDate,
             load.Amount,
-            load.PricePerLiter));
+            load.PricePerLiter,
+            load.DriverId,
+            resolution.DriverName,
+            load.VehicleId,
+            resolution.VehiclePlate));
     }
 
     private sealed class Errors

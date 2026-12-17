@@ -1,5 +1,6 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Results;
+using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,7 +24,17 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
             return problem;
         }
 
-        return ToActionResult(await service.CaptureAsync(request, companyId, cancellationToken));
+        try
+        {
+            return ToActionResult(await service.CaptureAsync(request, companyId, cancellationToken));
+        }
+        catch (CorporateDirectoryUnavailableException)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Corporativa no disponible",
+                detail: "No se pudo consultar la corporativa. Intenta de nuevo más tarde.");
+        }
     }
 
     private ActionResult<FuelLoadResponse> ToActionResult(Outcome<FuelLoadResponse> outcome) =>

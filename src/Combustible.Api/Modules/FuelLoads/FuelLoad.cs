@@ -9,6 +9,12 @@ public class FuelLoad
 
     public required string CardNumber { get; init; }
 
+    /// <summary>The driver who owned the card at capture time; <c>null</c> when no driver was resolved.</summary>
+    public Guid? DriverId { get; init; }
+
+    /// <summary>The driver's usual vehicle at capture time; <c>null</c> when no vehicle was resolved.</summary>
+    public Guid? VehicleId { get; init; }
+
     public Guid FuelStationId { get; init; }
 
     public DateOnly LoadDate { get; init; }
