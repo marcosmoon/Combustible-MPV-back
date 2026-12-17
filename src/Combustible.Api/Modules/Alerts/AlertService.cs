@@ -1,0 +1,185 @@
+using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Paging;
+using Combustible.Api.Common.Results;
+using Combustible.Api.Data;
+using Combustible.Api.Modules.Alerts.ListAlerts;
+using Combustible.Api.Modules.Fleet.Drivers;
+using Combustible.Api.Modules.Fleet.Vehicles;
+using Combustible.Api.Modules.FuelLoads;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Combustible.Api.Modules.Alerts;
+
+/// <summary>Lists the alerts of the company and writes their review columns; the check result itself is never touched.</summary>
+public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+{
+    public const int MaxPageSize = 100;
+    public const int MaxNoteLength = 140;
+
+    /// <summary>Not reviewed first, then by severity (critical, medium, low) and newest load first.</summary>
+    public async Task<Outcome<PagedResponse<AlertResponse>>> ListAsync(
+        AlertReviewStatus? status,
+        LoadCheckSeverity? severity,
+        Guid? vehicleId,
+        DateOnly? from,
+        DateOnly? to,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        if (from is { } start && to is { } end && start > end)
+        {
+            return Outcome<PagedResponse<AlertResponse>>.Invalid(new Dictionary<string, string[]>
+            {
+                ["from"] = ["La fecha inicial no puede ser posterior a la final."],
+            });
+        }
+
+        if (vehicleId is { } id && !await db.Set<Vehicle>().AnyAsync(v => v.Id == id, cancellationToken))
+        {
+            return Outcome<PagedResponse<AlertResponse>>.NotFound($"No existe el vehículo '{id}'.");
+        }
+
+        var query = Rows();
+        if (status is { } filterStatus)
+        {
+            query = query.Where(r => r.Check.ReviewStatus == filterStatus);
+        }
+
+        if (severity is { } filterSeverity)
+        {
+            query = query.Where(r => r.Check.Severity == filterSeverity);
+        }
+
+        if (vehicleId is { } filterVehicle)
+        {
+            query = query.Where(r => r.Load.VehicleId == filterVehicle);
+        }
+
+        if (from is { } filterFrom)
+        {
+            query = query.Where(r => r.Load.LoadDate >= filterFrom);
+        }
+
+        if (to is { } filterTo)
+        {
+            query = query.Where(r => r.Load.LoadDate <= filterTo);
+        }
+
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .OrderBy(r => r.Check.ReviewStatus == AlertReviewStatus.Open ? 0 : 1)
+            .ThenBy(r => r.Check.Severity == LoadCheckSeverity.Critical ? 0 : r.Check.Severity == LoadCheckSeverity.Medium ? 1 : 2)
+            .ThenByDescending(r => r.Load.LoadDate)
+            .ThenByDescending(r => r.Load.LoadTime)
+            .ThenBy(r => r.Check.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return Outcome<PagedResponse<AlertResponse>>.Ok(new PagedResponse<AlertResponse>(
+            rows.Select(ToResponse).ToList(),
+            page,
+            pageSize,
+            total));
+    }
+
+    public async Task<Outcome<AlertResponse>> ReviewAsync(Guid checkId, ReviewAlertRequest request, CancellationToken cancellationToken)
+    {
+        var note = request.Note?.Trim();
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrEmpty(note))
+        {
+            errors["note"] = ["El motivo es obligatorio."];
+        }
+        else if (note.Length > MaxNoteLength)
+        {
+            errors["note"] = [$"El motivo no puede pasar de {MaxNoteLength} caracteres."];
+        }
+
+        var check = await FindAlertAsync(checkId, cancellationToken);
+        if (check is null)
+        {
+            return Outcome<AlertResponse>.NotFound($"No existe la alerta '{checkId}'.");
+        }
+
+        if (errors.Count > 0)
+        {
+            return Outcome<AlertResponse>.Invalid(errors);
+        }
+
+        check.MarkReviewed(note!, currentUser.Name, timeProvider.GetUtcNow());
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(checkId, cancellationToken);
+    }
+
+    public async Task<Outcome<AlertResponse>> ReopenAsync(Guid checkId, CancellationToken cancellationToken)
+    {
+        var check = await FindAlertAsync(checkId, cancellationToken);
+        if (check is null)
+        {
+            return Outcome<AlertResponse>.NotFound($"No existe la alerta '{checkId}'.");
+        }
+
+        check.Reopen();
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(checkId, cancellationToken);
+    }
+
+    private async Task<Outcome<AlertResponse>> GetAsync(Guid checkId, CancellationToken cancellationToken)
+    {
+        var row = await Rows().SingleAsync(r => r.Check.Id == checkId, cancellationToken);
+        return Outcome<AlertResponse>.Ok(ToResponse(row));
+    }
+
+    /// <summary>The company query filters make the check of another company invisible, so it is a 404 like a check that is not an alert.</summary>
+    private async Task<LoadCheck?> FindAlertAsync(Guid checkId, CancellationToken cancellationToken) =>
+        await (from c in db.Set<LoadCheck>()
+               join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
+               where c.Id == checkId && c.Result == LoadCheckResult.Alert && l.Authorization == LoadAuthorization.Authorized
+               select c)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    private IQueryable<Row> Rows() =>
+        from c in db.Set<LoadCheck>().AsNoTracking()
+        join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
+        join v in db.Set<Vehicle>() on l.VehicleId equals v.Id into vehicles
+        from v in vehicles.DefaultIfEmpty()
+        join d in db.Set<Driver>() on l.DriverId equals d.Id into drivers
+        from d in drivers.DefaultIfEmpty()
+        where c.Result == LoadCheckResult.Alert && l.Authorization == LoadAuthorization.Authorized
+        select new Row { Check = c, Load = l, VehiclePlate = v.Plate, DriverName = d.Name };
+
+    private static AlertResponse ToResponse(Row row) => new(
+        row.Check.Id,
+        row.Load.Id,
+        row.Load.LoadDate,
+        row.Load.LoadTime,
+        row.Load.VehicleId,
+        row.VehiclePlate,
+        row.Load.DriverId,
+        row.DriverName,
+        row.Check.Control,
+        row.Check.Severity ?? throw new InvalidOperationException("An alert always has a severity."),
+        LoadCheckRules.PreAuthorizationControls.Contains(row.Check.Control),
+        row.Check.Formula,
+        row.Check.Values ?? [],
+        row.Check.ReviewStatus,
+        row.Check.ReviewNote,
+        row.Check.ReviewedAt,
+        row.Check.ReviewedBy);
+
+    private sealed class Row
+    {
+        public required LoadCheck Check { get; init; }
+
+        public required FuelLoad Load { get; init; }
+
+        public string? VehiclePlate { get; init; }
+
+        public string? DriverName { get; init; }
+    }
+}

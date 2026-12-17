@@ -76,6 +76,7 @@ public static class FuelControls
     public const string GpsFormula = "la ubicación no está dentro del radio de la estación";
     public const string OdometerPhotoFormula = "la foto del odómetro no se tomó con la cámara";
     public const string AmountCapFormula = "importe > mín(distancia ÷ rendimiento, tanque) × precio de referencia × (1 + margen)";
+    public const string AmountCapValueName = "Monto tope";
     public const string NoTicketReason = "La carga no tiene ticket.";
     public const string NoTicketAmountReason = "El ticket no tiene monto.";
     public const string NoTodayReason = "No se conoce la fecha de hoy.";
@@ -136,7 +137,7 @@ public static class FuelControls
             new("Litros esperados", liters, "L", LoadCheckValueOrigin.Calculated),
             new("Precio de referencia", reference, "MXN/L", referenceOrigin),
             new("Margen", input.CapMarginPercent, "%", LoadCheckValueOrigin.ClientSettings),
-            new("Monto tope", cap, "MXN", LoadCheckValueOrigin.Calculated),
+            new(AmountCapValueName, cap, "MXN", LoadCheckValueOrigin.Calculated),
             new("Monto de la carga", input.Amount, "MXN", LoadCheckValueOrigin.Capture),
         ]);
         return input.Amount > cap

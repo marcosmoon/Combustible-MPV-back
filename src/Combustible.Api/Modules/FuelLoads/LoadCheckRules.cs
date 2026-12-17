@@ -3,12 +3,17 @@ using Combustible.Api.Modules.ClientsAndAccess.Clients;
 namespace Combustible.Api.Modules.FuelLoads;
 
 public record LoadCheckResponse(
+    Guid Id,
     LoadControl Control,
     LoadCheckResult Result,
     LoadCheckSeverity? Severity,
     string? Reason,
     string? Formula,
-    IReadOnlyList<LoadCheckValue> Values);
+    IReadOnlyList<LoadCheckValue> Values,
+    AlertReviewStatus ReviewStatus,
+    string? ReviewNote,
+    DateTimeOffset? ReviewedAt,
+    string? ReviewedBy);
 
 public static class LoadCheckRules
 {
@@ -70,6 +75,26 @@ public static class LoadCheckRules
     public static List<LoadCheckResponse> ToResponses(IEnumerable<LoadCheck> checks) =>
         checks
             .OrderBy(c => c.Control)
-            .Select(c => new LoadCheckResponse(c.Control, c.Result, c.Severity, c.Reason, c.Formula, c.Values ?? []))
+            .Select(c => new LoadCheckResponse(
+                c.Id,
+                c.Control,
+                c.Result,
+                c.Severity,
+                c.Reason,
+                c.Formula,
+                c.Values ?? [],
+                c.ReviewStatus,
+                c.ReviewNote,
+                c.ReviewedAt,
+                c.ReviewedBy))
             .ToList();
+
+    /// <summary>The amount cap the load was evaluated against, saved in the values of its amount cap check; <c>null</c> when that check was not evaluated.</summary>
+    public static decimal? AmountCapOf(IEnumerable<LoadCheck> checks) =>
+        checks
+            .Where(c => c.Control == LoadControl.AmountCap)
+            .SelectMany(c => c.Values ?? [])
+            .Where(v => v.Name == FuelControls.AmountCapValueName)
+            .Select(v => (decimal?)v.Value)
+            .FirstOrDefault();
 }

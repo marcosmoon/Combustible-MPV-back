@@ -257,6 +257,8 @@ public class FuelLoadService(
         resolution.VehiclePlate,
         FuelLoadLinkRules.Of(load.DriverId, load.VehicleId),
         LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
+        LoadCheckRules.AmountCapOf(checks),
+        checks.Count(c => c.Result == LoadCheckResult.Alert),
         LoadCheckRules.ToResponses(checks));
 
     /// <summary>Validates the body and normalizes it; returns <c>null</c> (with the errors filled in) when it is invalid.</summary>

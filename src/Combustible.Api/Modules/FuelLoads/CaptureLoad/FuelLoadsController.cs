@@ -37,6 +37,22 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
             : Ok(outcome.Value);
     }
 
+    /// <summary>One load with every control, its values, formula and review state (the cap calculation lives in the amount cap values).</summary>
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<FuelLoadResponse>> Get(Guid id, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var load = await listService.GetAsync(id, cancellationToken);
+        return load is null
+            ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Carga no encontrada", detail: $"No existe la carga '{id}'.")
+            : load;
+    }
+
     [HttpPost]
     public Task<ActionResult<FuelLoadResponse>> Capture(
         CaptureFuelLoadRequest request,

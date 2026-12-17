@@ -53,6 +53,13 @@ public enum LoadCheckValueOrigin
 /// <summary>One value a control used (name, amount, unit and origin), saved with the check so history never changes.</summary>
 public record LoadCheckValue(string Name, decimal Value, string Unit, LoadCheckValueOrigin Origin);
 
+/// <summary>Review state of an alert: only meaningful when the check result is <c>Alert</c>. Written by the Alerts module.</summary>
+public enum AlertReviewStatus
+{
+    Open,
+    Reviewed,
+}
+
 /// <summary>The result of one control for one fuel load; an alert is a check whose result is <c>Alert</c>.</summary>
 public class LoadCheck
 {
@@ -79,4 +86,46 @@ public class LoadCheck
     public IReadOnlyList<LoadCheckValue>? Values { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary><c>Open</c> until a dispatcher reviews the alert; always <c>Open</c> when the result is not <c>Alert</c>.</summary>
+    public AlertReviewStatus ReviewStatus { get; private set; }
+
+    public string? ReviewNote { get; private set; }
+
+    public DateTimeOffset? ReviewedAt { get; private set; }
+
+    public string? ReviewedBy { get; private set; }
+
+    /// <summary>
+    /// Stores the outcome of a (re-)evaluation. A review survives while the check stays an alert; once the control no longer
+    /// alerts there is nothing left to review, so the review is cleared.
+    /// </summary>
+    public void Apply(ControlOutcome outcome)
+    {
+        Result = outcome.Result;
+        Severity = outcome.Severity;
+        Reason = outcome.Reason;
+        Formula = outcome.Formula;
+        Values = outcome.Values;
+        if (outcome.Result != LoadCheckResult.Alert)
+        {
+            Reopen();
+        }
+    }
+
+    public void MarkReviewed(string note, string reviewedBy, DateTimeOffset reviewedAt)
+    {
+        ReviewStatus = AlertReviewStatus.Reviewed;
+        ReviewNote = note;
+        ReviewedBy = reviewedBy;
+        ReviewedAt = reviewedAt;
+    }
+
+    public void Reopen()
+    {
+        ReviewStatus = AlertReviewStatus.Open;
+        ReviewNote = null;
+        ReviewedBy = null;
+        ReviewedAt = null;
+    }
 }

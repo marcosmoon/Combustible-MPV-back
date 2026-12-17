@@ -23,6 +23,11 @@ public class LoadCheckConfiguration : IEntityTypeConfiguration<LoadCheck>
             t.HasCheckConstraint(
                 "CK_LoadChecks_Severity",
                 "([Result] = 'Alert' AND [Severity] IS NOT NULL) OR ([Result] <> 'Alert' AND [Severity] IS NULL)");
+            t.HasCheckConstraint(
+                "CK_LoadChecks_Review",
+                "([ReviewStatus] = 'Open' AND [ReviewNote] IS NULL AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL) "
+                + "OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewNote] IS NOT NULL AND LEN([ReviewNote]) > 0 "
+                + "AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL)");
         });
 
         builder.Property(c => c.Id).ValueGeneratedNever();
@@ -31,6 +36,9 @@ public class LoadCheckConfiguration : IEntityTypeConfiguration<LoadCheck>
         builder.Property(c => c.Severity).HasConversion<string>().HasMaxLength(10);
         builder.Property(c => c.Reason).HasMaxLength(200);
         builder.Property(c => c.Formula).HasMaxLength(300);
+        builder.Property(c => c.ReviewStatus).HasConversion<string>().HasMaxLength(10).HasDefaultValue(AlertReviewStatus.Open);
+        builder.Property(c => c.ReviewNote).HasMaxLength(500);
+        builder.Property(c => c.ReviewedBy).HasMaxLength(100);
         builder.Property(c => c.Values)
             .HasColumnName("ValuesJson")
             .HasColumnType("nvarchar(max)")
@@ -43,6 +51,12 @@ public class LoadCheckConfiguration : IEntityTypeConfiguration<LoadCheck>
                     v => v == null ? null : v.ToList()));
 
         builder.HasIndex(c => new { c.FuelLoadId, c.Control }).IsUnique();
+
+        // The filtered index below does not cover every row, so the foreign key keeps its own index.
+        builder.HasIndex(c => c.CompanyId);
+
+        // The alert feed and the dashboard read only alerts of a company: status first (equality), then severity.
+        builder.HasIndex(c => new { c.CompanyId, c.ReviewStatus, c.Severity }).HasFilter("[Result] = 'Alert'");
 
         builder.HasOne<Client>()
             .WithMany()

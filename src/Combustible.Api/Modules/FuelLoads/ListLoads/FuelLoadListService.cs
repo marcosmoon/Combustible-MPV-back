@@ -108,6 +108,8 @@ public class FuelLoadListService(AppDbContext db)
         row.VehiclePlate,
         FuelLoadLinkRules.Of(row.Load.DriverId, row.Load.VehicleId),
         LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
+        LoadCheckRules.AmountCapOf(checks),
+        checks.Count(c => c.Result == LoadCheckResult.Alert),
         LoadCheckRules.ToResponses(checks));
 
     private IQueryable<Row> Rows() =>

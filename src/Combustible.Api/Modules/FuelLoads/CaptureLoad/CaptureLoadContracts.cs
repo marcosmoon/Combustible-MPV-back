@@ -46,4 +46,6 @@ public record FuelLoadResponse(
     string? VehiclePlate,
     FuelLoadLink LoadLink,
     LoadCheckResult Evaluation,
+    decimal? AmountCap,
+    int AlertCount,
     IReadOnlyList<LoadCheckResponse> Checks);
