@@ -1,6 +1,6 @@
 namespace Combustible.Api.Modules.Fleet.Routes;
 
-/// <summary>A named route of a company (origin, destination and distance). Minimal catalog, not used by load controls yet.</summary>
+/// <summary>A named route of a company (origin and destination locations, distance and estimated time). Minimal catalog, not used by load controls yet.</summary>
 public class FleetRoute
 {
     public Guid Id { get; init; }
@@ -9,11 +9,13 @@ public class FleetRoute
 
     public required string Name { get; set; }
 
-    public required string Origin { get; set; }
+    public Guid OriginId { get; set; }
 
-    public required string Destination { get; set; }
+    public Guid DestinationId { get; set; }
 
     public decimal DistanceKm { get; set; }
+
+    public int? EstimatedMinutes { get; set; }
 
     public bool IsActive { get; set; }
 
