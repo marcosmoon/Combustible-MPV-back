@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217223941_AddAlertReview";
+    public override string LastMigrationId => "20261217233539_AddReportPeriods";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -203,6 +203,44 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("CompanyUsers");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.ReportPeriods.ReportPeriod", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Days")
+                    .HasColumnType("int");
+
+                b.Property<bool>("IsDefault")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CompanyId", "Scope")
+                    .IsUnique()
+                    .HasDatabaseName("IX_ReportPeriods_CompanyId_Scope_Default")
+                    .HasFilter("[IsDefault] = 1");
+
+                b.HasIndex("CompanyId", "Scope", "Days")
+                    .IsUnique();
+
+                b.ToTable("ReportPeriods", t =>
+                    {
+                        t.HasCheckConstraint("CK_ReportPeriods_Days", "[Days] >= 1 AND [Days] <= 365");
+                    });
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.Fleet.Drivers.Driver", b =>
@@ -1450,6 +1488,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.CompanyUsers.CompanyUser", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.ClientsAndAccess.ReportPeriods.ReportPeriod", b =>
             {
                 b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
                     .WithMany()

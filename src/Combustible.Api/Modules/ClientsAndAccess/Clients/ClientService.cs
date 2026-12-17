@@ -1,6 +1,7 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.ClientsAndAccess.ReportPeriods;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -98,6 +99,7 @@ public class ClientService(
             CreatedBy = currentUser.Name,
         };
         db.AddRange(client, settings);
+        db.AddRange(ReportPeriodDefaults.CreateForAllScopes(client.Id, now));
         try
         {
             await db.SaveChangesAsync(cancellationToken);

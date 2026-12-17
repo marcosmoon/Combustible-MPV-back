@@ -1,6 +1,7 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
+using Combustible.Api.Modules.ClientsAndAccess.ReportPeriods;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Locations;
 using Combustible.Api.Modules.Fleet.Routes;
@@ -26,6 +27,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
     public DbSet<Client> Clients => Set<Client>();
 
     public DbSet<ClientSettings> ClientSettings => Set<ClientSettings>();
+
+    public DbSet<ReportPeriod> ReportPeriods => Set<ReportPeriod>();
 
     public DbSet<CompanyUser> CompanyUsers => Set<CompanyUser>();
 
@@ -71,6 +74,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
+        modelBuilder.Entity<ReportPeriod>().HasQueryFilter(p => p.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<Vehicle>().HasQueryFilter(v => v.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<Driver>().HasQueryFilter(d => d.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<Location>().HasQueryFilter(l => l.CompanyId == CurrentCompanyId);
