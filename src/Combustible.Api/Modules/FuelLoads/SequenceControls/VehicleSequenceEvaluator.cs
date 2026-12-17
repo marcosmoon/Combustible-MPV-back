@@ -111,11 +111,7 @@ public class VehicleSequenceEvaluator(
                 continue;
             }
 
-            check.Result = outcome.Result;
-            check.Severity = outcome.Severity;
-            check.Reason = outcome.Reason;
-            check.Formula = outcome.Formula;
-            check.Values = outcome.Values;
+            check.Apply(outcome);
         }
     }
 

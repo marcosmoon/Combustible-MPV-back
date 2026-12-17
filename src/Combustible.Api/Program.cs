@@ -2,7 +2,9 @@ using System.Text.Json.Serialization;
 
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.Alerts;
 using Combustible.Api.Modules.ClientsAndAccess;
+using Combustible.Api.Modules.Dashboard;
 using Combustible.Api.Modules.Fleet;
 using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.SourceMonitoring;
@@ -29,6 +31,8 @@ builder.Services.AddVehicleReferenceModule();
 builder.Services.AddFleetModule();
 builder.Services.AddStationsAndPricesModule();
 builder.Services.AddFuelLoadsModule();
+builder.Services.AddAlertsModule();
+builder.Services.AddDashboardModule();
 builder.Services.AddSourceMonitoringModule();
 
 var app = builder.Build();

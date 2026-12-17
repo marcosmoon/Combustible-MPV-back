@@ -93,11 +93,7 @@ public class TicketDeadlineSweeper(IServiceScopeFactory scopeFactory, TimeProvid
                 TicketDeadlineDays: settings.TicketDeadlineDays,
                 Today: today);
             var outcome = FuelControls.CheckTicketDeadline(input);
-            item.Check.Result = outcome.Result;
-            item.Check.Severity = outcome.Severity;
-            item.Check.Reason = outcome.Reason;
-            item.Check.Formula = outcome.Formula;
-            item.Check.Values = outcome.Values;
+            item.Check.Apply(outcome);
         }
 
         await db.SaveChangesAsync(cancellationToken);

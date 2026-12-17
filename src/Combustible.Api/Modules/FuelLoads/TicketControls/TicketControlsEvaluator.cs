@@ -90,10 +90,6 @@ public class TicketControlsEvaluator(AppDbContext db, TimeProvider timeProvider)
             return;
         }
 
-        check.Result = outcome.Result;
-        check.Severity = outcome.Severity;
-        check.Reason = outcome.Reason;
-        check.Formula = outcome.Formula;
-        check.Values = outcome.Values;
+        check.Apply(outcome);
     }
 }
