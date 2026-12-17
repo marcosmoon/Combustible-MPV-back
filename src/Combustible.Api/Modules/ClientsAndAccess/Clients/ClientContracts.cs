@@ -12,13 +12,19 @@ public record ClientSettingsResponse(
     decimal PerformanceTolerancePercent,
     decimal PriceTolerancePercent,
     decimal DefaultKmPerDay,
+    decimal SplittingWindowHours,
+    int RestrictedHoursStart,
+    int RestrictedHoursEnd,
     DateTimeOffset? UpdatedAt,
     string? UpdatedBy);
 
 public record UpdateClientSettingsRequest(
     decimal? PerformanceTolerancePercent,
     decimal? PriceTolerancePercent,
-    decimal? DefaultKmPerDay);
+    decimal? DefaultKmPerDay,
+    decimal? SplittingWindowHours,
+    int? RestrictedHoursStart,
+    int? RestrictedHoursEnd);
 
 public enum ActivateClientStatus
 {

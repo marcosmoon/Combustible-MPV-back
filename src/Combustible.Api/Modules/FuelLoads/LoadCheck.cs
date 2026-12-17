@@ -5,6 +5,10 @@ public enum LoadControl
     TankCapacity,
     FuelPrice,
     ExpectedConsumption,
+    OdometerConsistency,
+    ActualYield,
+    Splitting,
+    Schedule,
 }
 
 public enum LoadCheckResult
@@ -18,6 +22,7 @@ public enum LoadCheckSeverity
 {
     Critical,
     Medium,
+    Low,
 }
 
 /// <summary>Where a value used by a control comes from; stored as text so the history stays readable.</summary>
@@ -32,6 +37,9 @@ public enum LoadCheckValueOrigin
     ClientSettings,
     Vehicle,
     CompanyDefault,
+    Capture,
+    PreviousLoad,
+    OtherLoad,
 }
 
 /// <summary>One value a control used (name, amount, unit and origin), saved with the check so history never changes.</summary>

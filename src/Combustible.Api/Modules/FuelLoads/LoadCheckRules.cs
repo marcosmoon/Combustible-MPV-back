@@ -11,7 +11,15 @@ public record LoadCheckResponse(
 public static class LoadCheckRules
 {
     public static readonly IReadOnlyList<LoadControl> Controls =
-        [LoadControl.TankCapacity, LoadControl.FuelPrice, LoadControl.ExpectedConsumption];
+        [
+            LoadControl.TankCapacity,
+            LoadControl.FuelPrice,
+            LoadControl.ExpectedConsumption,
+            LoadControl.OdometerConsistency,
+            LoadControl.ActualYield,
+            LoadControl.Splitting,
+            LoadControl.Schedule,
+        ];
 
     /// <summary>Overall result of a load: any alert wins, then any unevaluated control, otherwise passed.</summary>
     public static LoadCheckResult Evaluation(IEnumerable<LoadCheckResult> results)

@@ -89,6 +89,9 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(20m, saved.Settings.PerformanceTolerancePercent);
         Assert.Equal(5m, saved.Settings.PriceTolerancePercent);
         Assert.Equal(120m, saved.Settings.DefaultKmPerDay);
+        Assert.Equal(2m, saved.Settings.SplittingWindowHours);
+        Assert.Equal(22, saved.Settings.RestrictedHoursStart);
+        Assert.Equal(6, saved.Settings.RestrictedHoursEnd);
     }
 
     [Fact]
@@ -172,6 +175,9 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(20m, settings.PerformanceTolerancePercent);
         Assert.Equal(5m, settings.PriceTolerancePercent);
         Assert.Equal(120m, settings.DefaultKmPerDay);
+        Assert.Equal(2m, settings.SplittingWindowHours);
+        Assert.Equal(22, settings.RestrictedHoursStart);
+        Assert.Equal(6, settings.RestrictedHoursEnd);
         Assert.Null(settings.UpdatedAt);
         Assert.Null(settings.UpdatedBy);
     }
@@ -193,7 +199,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 12.5m, priceTolerancePercent = 8m, defaultKmPerDay = 90m });
+            new { performanceTolerancePercent = 12.5m, priceTolerancePercent = 8m, defaultKmPerDay = 90m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -220,7 +226,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 0m, priceTolerancePercent = 100m, defaultKmPerDay = 0.01m });
+            new { performanceTolerancePercent = 0m, priceTolerancePercent = 100m, defaultKmPerDay = 0.01m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -238,7 +244,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = -1m, priceTolerancePercent = 101m, defaultKmPerDay = 0m });
+            new { performanceTolerancePercent = -1m, priceTolerancePercent = 101m, defaultKmPerDay = 0m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
@@ -271,6 +277,9 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal("Captura la tolerancia de rendimiento.", Assert.Single(problem!.Errors["performanceTolerancePercent"]));
         Assert.Equal("Captura la tolerancia de precio.", Assert.Single(problem.Errors["priceTolerancePercent"]));
         Assert.Equal("Captura los km por día por defecto.", Assert.Single(problem.Errors["defaultKmPerDay"]));
+        Assert.Equal("Captura la ventana de fraccionamiento.", Assert.Single(problem.Errors["splittingWindowHours"]));
+        Assert.Equal("Captura el inicio del horario restringido.", Assert.Single(problem.Errors["restrictedHoursStart"]));
+        Assert.Equal("Captura el fin del horario restringido.", Assert.Single(problem.Errors["restrictedHoursEnd"]));
     }
 
     [Fact]
@@ -278,7 +287,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
     {
         var response = await factory.CreateClient().PutAsJsonAsync(
             $"/api/clients/{Guid.NewGuid()}/settings",
-            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 100m });
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -292,7 +301,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 12.345m, priceTolerancePercent = 99.994m, defaultKmPerDay = 90.005m });
+            new { performanceTolerancePercent = 12.345m, priceTolerancePercent = 99.994m, defaultKmPerDay = 90.005m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -315,7 +324,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 0.004m });
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 0.004m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
@@ -334,11 +343,94 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 1_000_000m });
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 1_000_000m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
         Assert.Contains("999,999.99", Assert.Single(problem!.Errors["defaultKmPerDay"]));
+    }
+
+    [Fact]
+    public async Task UpdateSettings_SavesTheSplittingWindowAndTheRestrictedHours()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 3.5m, restrictedHoursStart = 0, restrictedHoursEnd = 23 });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(3.5m, updated.SplittingWindowHours);
+        Assert.Equal(0, updated.RestrictedHoursStart);
+        Assert.Equal(23, updated.RestrictedHoursEnd);
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal(3.5m, saved.SplittingWindowHours);
+        Assert.Equal(0, saved.RestrictedHoursStart);
+        Assert.Equal(23, saved.RestrictedHoursEnd);
+    }
+
+    [Theory]
+    [InlineData(0.1, 0, 0)]
+    [InlineData(168, 23, 23)]
+    [InlineData(2.04, 5, 5)]
+    public async Task UpdateSettings_AcceptsTheBoundariesOfTheSplittingWindowAndHours(double window, int start, int end)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = (decimal)window, restrictedHoursStart = start, restrictedHoursEnd = end });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal(Math.Round((decimal)window, 1), updated.SplittingWindowHours);
+    }
+
+    [Theory]
+    [InlineData(0, 22, 6)]
+    [InlineData(0.04, 22, 6)]
+    [InlineData(-1, 22, 6)]
+    [InlineData(168.1, 22, 6)]
+    [InlineData(2, -1, 6)]
+    [InlineData(2, 22, 24)]
+    [InlineData(2, 24, -1)]
+    public async Task UpdateSettings_WithAWindowOrHoursOutOfRange_ReturnsFieldErrorsAndKeepsTheValues(double window, int start, int end)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/clients/{created.Id}/settings",
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = (decimal)window, restrictedHoursStart = start, restrictedHoursEnd = end });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<ProblemResponse>(Json))!;
+        if (window is <= 0 or > 168 or < 0.05)
+        {
+            Assert.Equal("La ventana de fraccionamiento debe ser mayor que 0 y no más de 168 horas.", Assert.Single(problem.Errors["splittingWindowHours"]));
+        }
+
+        if (start is < 0 or > 23)
+        {
+            Assert.Equal("El inicio del horario restringido debe ser una hora entre 0 y 23.", Assert.Single(problem.Errors["restrictedHoursStart"]));
+        }
+
+        if (end is < 0 or > 23)
+        {
+            Assert.Equal("El fin del horario restringido debe ser una hora entre 0 y 23.", Assert.Single(problem.Errors["restrictedHoursEnd"]));
+        }
+
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal(2m, saved.SplittingWindowHours);
+        Assert.Equal(22, saved.RestrictedHoursStart);
+        Assert.Equal(6, saved.RestrictedHoursEnd);
+        Assert.Null(saved.UpdatedAt);
     }
 
     private static async Task<ClientResponse> ActivateAsync(HttpClient client, string externalId)

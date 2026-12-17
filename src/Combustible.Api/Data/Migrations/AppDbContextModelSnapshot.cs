@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217174146_AddFullLoadCapture";
+    public override string LastMigrationId => "20261217180958_AddOdometerYieldSplittingScheduleChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -83,6 +83,16 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(5, 2)
                     .HasColumnType("decimal(5,2)");
 
+                b.Property<byte>("RestrictedHoursEnd")
+                    .HasColumnType("tinyint");
+
+                b.Property<byte>("RestrictedHoursStart")
+                    .HasColumnType("tinyint");
+
+                b.Property<decimal>("SplittingWindowHours")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("decimal(4,1)");
+
                 b.Property<DateTimeOffset?>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -99,6 +109,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_ClientSettings_PerformanceTolerancePercent", "[PerformanceTolerancePercent] >= 0 AND [PerformanceTolerancePercent] <= 100");
 
                         t.HasCheckConstraint("CK_ClientSettings_PriceTolerancePercent", "[PriceTolerancePercent] >= 0 AND [PriceTolerancePercent] <= 100");
+
+                        t.HasCheckConstraint("CK_ClientSettings_RestrictedHoursEnd", "[RestrictedHoursEnd] >= 0 AND [RestrictedHoursEnd] <= 23");
+
+                        t.HasCheckConstraint("CK_ClientSettings_RestrictedHoursStart", "[RestrictedHoursStart] >= 0 AND [RestrictedHoursStart] <= 23");
+
+                        t.HasCheckConstraint("CK_ClientSettings_SplittingWindowHours", "[SplittingWindowHours] > 0 AND [SplittingWindowHours] <= 168");
                     });
             });
 
