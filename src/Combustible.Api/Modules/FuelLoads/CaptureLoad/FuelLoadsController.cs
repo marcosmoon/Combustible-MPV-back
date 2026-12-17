@@ -36,7 +36,20 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
     }
 
     [HttpPost]
-    public async Task<ActionResult<FuelLoadResponse>> Capture(
+    public Task<ActionResult<FuelLoadResponse>> Capture(
+        CaptureFuelLoadRequest request,
+        CancellationToken cancellationToken) =>
+        RunAsync(service.CaptureAsync, request, cancellationToken);
+
+    /// <summary>Runs the capture and its controls without saving anything.</summary>
+    [HttpPost("preview")]
+    public Task<ActionResult<FuelLoadResponse>> Preview(
+        CaptureFuelLoadRequest request,
+        CancellationToken cancellationToken) =>
+        RunAsync(service.PreviewAsync, request, cancellationToken);
+
+    private async Task<ActionResult<FuelLoadResponse>> RunAsync(
+        Func<CaptureFuelLoadRequest, Guid, CancellationToken, Task<Outcome<FuelLoadResponse>>> action,
         CaptureFuelLoadRequest request,
         CancellationToken cancellationToken)
     {
@@ -48,7 +61,7 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
 
         try
         {
-            return ToActionResult(await service.CaptureAsync(request, companyId, cancellationToken));
+            return ToActionResult(await action(request, companyId, cancellationToken));
         }
         catch (CorporateDirectoryUnavailableException)
         {

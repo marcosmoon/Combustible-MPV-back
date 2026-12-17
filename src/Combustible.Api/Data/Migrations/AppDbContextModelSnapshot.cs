@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217150558_AddLocations";
+    public override string LastMigrationId => "20261217174146_AddFullLoadCapture";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -409,7 +409,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("decimal(12,2)");
 
                 b.Property<string>("CardNumber")
-                    .IsRequired()
                     .HasMaxLength(50)
                     .HasColumnType("nvarchar(50)");
 
@@ -427,8 +426,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("DriverId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<bool>("FaceMatch")
+                    .HasColumnType("bit");
+
                 b.Property<Guid>("FuelStationId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("GpsOnStation")
+                    .HasColumnType("bit");
 
                 b.Property<decimal>("Liters")
                     .HasPrecision(9, 2)
@@ -437,9 +442,30 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("LoadDate")
                     .HasColumnType("date");
 
+                b.Property<TimeOnly>("LoadTime")
+                    .HasColumnType("time");
+
+                b.Property<int?>("Odometer")
+                    .HasColumnType("int");
+
+                b.Property<bool>("OdometerPhoto")
+                    .HasColumnType("bit");
+
                 b.Property<decimal>("PricePerLiter")
                     .HasPrecision(9, 3)
                     .HasColumnType("decimal(9,3)");
+
+                b.Property<decimal?>("RouteKm")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("decimal(7,2)");
+
+                b.Property<decimal?>("TicketAmount")
+                    .HasPrecision(10, 2)
+                    .HasColumnType("decimal(10,2)");
+
+                b.Property<string>("TicketUuid")
+                    .HasMaxLength(36)
+                    .HasColumnType("nvarchar(36)");
 
                 b.Property<Guid?>("VehicleId")
                     .HasColumnType("uniqueidentifier");
@@ -462,7 +488,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_FuelLoads_Liters", "[Liters] > 0");
 
+                        t.HasCheckConstraint("CK_FuelLoads_Odometer", "[Odometer] > 0");
+
                         t.HasCheckConstraint("CK_FuelLoads_PricePerLiter", "[PricePerLiter] > 0");
+
+                        t.HasCheckConstraint("CK_FuelLoads_RouteKm", "[RouteKm] > 0");
+
+                        t.HasCheckConstraint("CK_FuelLoads_TicketAmount", "[TicketAmount] > 0");
                     });
             });
 
