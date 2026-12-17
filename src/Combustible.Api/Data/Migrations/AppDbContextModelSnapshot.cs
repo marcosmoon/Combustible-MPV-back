@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214221458_AddFuelLoadDriverAndVehicle";
+    public override string LastMigrationId => "20261217040123_AddFuelLoadLiters";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -311,6 +311,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("FuelStationId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<decimal>("Liters")
+                    .HasPrecision(9, 2)
+                    .HasColumnType("decimal(9,2)");
+
                 b.Property<DateOnly>("LoadDate")
                     .HasColumnType("date");
 
@@ -336,6 +340,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_FuelLoads_Amount", "[Amount] > 0");
 
                         t.HasCheckConstraint("CK_FuelLoads_CardNumber", "LEN([CardNumber]) > 0");
+
+                        t.HasCheckConstraint("CK_FuelLoads_Liters", "[Liters] > 0");
 
                         t.HasCheckConstraint("CK_FuelLoads_PricePerLiter", "[PricePerLiter] > 0");
                     });

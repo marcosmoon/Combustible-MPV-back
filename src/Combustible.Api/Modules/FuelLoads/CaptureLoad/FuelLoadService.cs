@@ -20,6 +20,7 @@ public class FuelLoadService(
     private const int MaxCardNumberLength = 50;
     private const decimal MaxAmount = 9_999_999_999.99m;
     private const decimal MaxPricePerLiter = 999_999.999m;
+    private const decimal MaxLiters = 9_999_999.99m;
 
     public async Task<Outcome<FuelLoadResponse>> CaptureAsync(
         CaptureFuelLoadRequest request,
@@ -86,6 +87,20 @@ public class FuelLoadService(
             errors.Add("pricePerLiter", $"El precio por litro no puede exceder {MaxPricePerLiter.ToString("N3", CultureInfo.InvariantCulture)}.");
         }
 
+        var liters = 0m;
+        if (!errors.Any)
+        {
+            liters = Math.Round(amount!.Value / pricePerLiter!.Value, 2, MidpointRounding.AwayFromZero);
+            if (liters <= 0)
+            {
+                errors.Add("amount", "El importe es demasiado pequeño para el precio por litro indicado.");
+            }
+            else if (liters > MaxLiters)
+            {
+                errors.Add("amount", $"Los litros resultantes no pueden exceder {MaxLiters.ToString("N2", CultureInfo.InvariantCulture)}.");
+            }
+        }
+
         if (errors.Any)
         {
             return Outcome<FuelLoadResponse>.Invalid(errors.ToDictionary());
@@ -119,6 +134,7 @@ public class FuelLoadService(
             LoadDate = loadDate!.Value,
             Amount = amount!.Value,
             PricePerLiter = pricePerLiter!.Value,
+            Liters = liters,
             CreatedAt = timeProvider.GetUtcNow(),
             CreatedBy = currentUser.Name,
         };
@@ -133,6 +149,7 @@ public class FuelLoadService(
             load.LoadDate,
             load.Amount,
             load.PricePerLiter,
+            load.Liters,
             load.DriverId,
             resolution.DriverName,
             load.VehicleId,

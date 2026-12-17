@@ -15,6 +15,7 @@ public record FuelLoadResponse(
     DateOnly LoadDate,
     decimal Amount,
     decimal PricePerLiter,
+    decimal Liters,
     Guid? DriverId,
     string? DriverName,
     Guid? VehicleId,

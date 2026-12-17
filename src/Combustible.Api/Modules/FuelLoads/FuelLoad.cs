@@ -23,6 +23,9 @@ public class FuelLoad
 
     public decimal PricePerLiter { get; init; }
 
+    /// <summary>Liters pumped (amount / price per liter, 2 decimals), stored so later changes never alter it.</summary>
+    public decimal Liters { get; init; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public required string CreatedBy { get; init; }
