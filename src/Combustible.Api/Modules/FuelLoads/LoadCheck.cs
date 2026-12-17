@@ -30,6 +30,8 @@ public enum LoadCheckValueOrigin
     Station,
     Zone,
     ClientSettings,
+    Vehicle,
+    CompanyDefault,
 }
 
 /// <summary>One value a control used (name, amount, unit and origin), saved with the check so history never changes.</summary>
@@ -46,19 +48,19 @@ public class LoadCheck
 
     public LoadControl Control { get; init; }
 
-    public LoadCheckResult Result { get; init; }
+    public LoadCheckResult Result { get; set; }
 
     /// <summary>Only set when the result is <c>Alert</c>.</summary>
-    public LoadCheckSeverity? Severity { get; init; }
+    public LoadCheckSeverity? Severity { get; set; }
 
     /// <summary>Why the control could not be evaluated; required when the result is <c>NotEvaluated</c>.</summary>
-    public string? Reason { get; init; }
+    public string? Reason { get; set; }
 
     /// <summary>Human-readable comparison the control applied; null for checks saved before it existed.</summary>
-    public string? Formula { get; init; }
+    public string? Formula { get; set; }
 
     /// <summary>Values the control used with their origin; stored as JSON in <c>ValuesJson</c>, null when not recorded.</summary>
-    public IReadOnlyList<LoadCheckValue>? Values { get; init; }
+    public IReadOnlyList<LoadCheckValue>? Values { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }
 }

@@ -7,6 +7,7 @@ using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
+using Combustible.Api.Modules.FuelLoads.ExpectedConsumption;
 using Combustible.Api.Modules.StationsAndPrices.Lookup;
 using Combustible.Api.Modules.StationsAndPrices.Stations;
 
@@ -20,6 +21,7 @@ public class FuelLoadService(
     VehicleSpecsService vehicleSpecs,
     PriceLookup priceLookup,
     CompanySettingsService companySettings,
+    ExpectedConsumptionEvaluator expectedConsumption,
     ICurrentUser currentUser,
     TimeProvider timeProvider)
 {
@@ -166,6 +168,7 @@ public class FuelLoadService(
             reference is null ? null : OriginOf(reference.Origin),
             settings.PriceTolerancePercent);
         var checks = LoadCheckRules.Controls
+            .Where(control => control != LoadControl.ExpectedConsumption)
             .Select(control =>
             {
                 var outcome = FuelControls.Check(control, input);
@@ -185,7 +188,23 @@ public class FuelLoadService(
             })
             .ToList();
         db.AddRange(checks);
+
+        // Control 3 groups by vehicle and day, so saving this load can change the result of other loads: the
+        // group of this day and the next group (whose previous load day may have moved). Everything commits together.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (load.VehicleId is { } loadVehicleId)
+        {
+            await expectedConsumption.ReevaluateAroundAsync(loadVehicleId, load.LoadDate, cancellationToken);
+        }
+        else
+        {
+            db.Add(NotEvaluatedExpectedConsumption(load, input));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        checks = await db.Set<LoadCheck>().Where(c => c.FuelLoadId == load.Id).ToListAsync(cancellationToken);
 
         return Outcome<FuelLoadResponse>.Created(new FuelLoadResponse(
             load.Id,
@@ -203,6 +222,24 @@ public class FuelLoadService(
             FuelLoadLinkRules.Of(load.DriverId, load.VehicleId),
             LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
             LoadCheckRules.ToResponses(checks)));
+    }
+
+    private static LoadCheck NotEvaluatedExpectedConsumption(FuelLoad load, ControlInput input)
+    {
+        var outcome = FuelControls.CheckExpectedConsumption(input);
+        return new LoadCheck
+        {
+            Id = Guid.NewGuid(),
+            CompanyId = load.CompanyId,
+            FuelLoadId = load.Id,
+            Control = LoadControl.ExpectedConsumption,
+            Result = outcome.Result,
+            Severity = outcome.Severity,
+            Reason = outcome.Reason,
+            Formula = outcome.Formula,
+            Values = outcome.Values,
+            CreatedAt = load.CreatedAt,
+        };
     }
 
     private static LoadCheckValueOrigin OriginOf(VehicleValueSource source) => source switch

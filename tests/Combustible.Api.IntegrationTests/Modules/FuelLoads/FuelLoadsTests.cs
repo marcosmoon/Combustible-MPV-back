@@ -536,7 +536,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Capture_WithDriverAndVehicle_NeverShowsTheLoadAsPassedWhileControlThreeIsUnavailable()
+    public async Task Capture_WithDriverAndVehicle_FirstLoadHasControlThreeNotEvaluatedForLackOfAPreviousLoad()
     {
         await SetUpDriverWithVehicleAsync();
 
@@ -545,7 +545,7 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
         Assert.Equal(LoadCheckResult.Passed, created.Checks[0].Result);
         Assert.Equal("No hay precio de referencia para la estación ni para su zona.", created.Checks[1].Reason);
-        Assert.Equal("Control aún no disponible.", created.Checks[2].Reason);
+        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", created.Checks[2].Reason);
     }
 
     [Fact]
@@ -829,6 +829,286 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(3, fromCompanyA.Count);
         Assert.Empty((await ListAsync(companyB.Id, "")).Items);
     }
+
+    [Fact]
+    public async Task ExpectedConsumption_FirstLoadOfAVehicle_IsNotEvaluatedBecauseThereIsNoPreviousLoad()
+    {
+        await SetUpDriverWithVehicleAsync();
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var control = ExpectedConsumptionOf(created);
+        Assert.Equal(LoadCheckResult.NotEvaluated, control.Result);
+        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", control.Reason);
+        Assert.Null(control.Severity);
+        Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().Where(c => c.Control == LoadControl.ExpectedConsumption).ToListAsync());
+        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", Assert.Single(saved).Reason);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_SecondLoadAboveTheLimit_RaisesAMediumAlertWithFormulaAndValues()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 500m, 25m);
+
+        var control = ExpectedConsumptionOf(created);
+        Assert.Equal(LoadCheckResult.Alert, control.Result);
+        Assert.Equal(LoadCheckSeverity.Medium, control.Severity);
+        Assert.Equal("litros del día > litros esperados × (1 + tolerancia)", control.Formula);
+        Assert.Equal(
+            [
+                new LoadCheckValue("Litros cargados del día", 20m, "L", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Días desde la carga anterior", 2m, "días", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Km por día", 120m, "km/día", LoadCheckValueOrigin.CompanyDefault),
+                new LoadCheckValue("Rendimiento", 15m, "km/L", LoadCheckValueOrigin.Catalog),
+                new LoadCheckValue("Litros esperados", 16m, "L", LoadCheckValueOrigin.Calculated),
+                new LoadCheckValue("Tolerancia de rendimiento", 20m, "%", LoadCheckValueOrigin.ClientSettings),
+                new LoadCheckValue("Límite", 19.2m, "L", LoadCheckValueOrigin.Calculated),
+            ],
+            control.Values);
+        Assert.Equal(LoadCheckResult.Alert, created.Evaluation);
+        var listed = (await ListAsync(companyA.Id, "")).Items.Single(l => l.Id == created.Id);
+        Assert.Equal(control.Values, ExpectedConsumptionOf(listed).Values);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_WithinToleranceOrEqualToTheLimit_Passes()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var within = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 400m, 25m);
+        var atLimit = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-1), 480m, 25m);
+
+        Assert.Equal(LoadCheckResult.Passed, ExpectedConsumptionOf(within).Result);
+        Assert.Equal(19.2m, atLimit.Liters);
+        Assert.Equal(LoadCheckResult.Passed, ExpectedConsumptionOf(atLimit).Result);
+        Assert.Null(ExpectedConsumptionOf(atLimit).Severity);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_WithTheThreeControlsPassed_MakesTheEvaluationPassed()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await SeedStationPriceAsync(station.Id, 25m, Today.AddDays(-10));
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 400m, 25m);
+
+        Assert.All(created.Checks, c => Assert.Equal(LoadCheckResult.Passed, c.Result));
+        Assert.Equal(LoadCheckResult.Passed, created.Evaluation);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_UsesTheVehicleKmPerDayAndReportsItsOrigin()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await UpdateVehicleAsync(vehicle.Id, tankLiters: 41m, kmPerLiter: 15m, kmPerDay: 60m);
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 400m, 25m);
+
+        var control = ExpectedConsumptionOf(created);
+        Assert.Equal(LoadCheckResult.Alert, control.Result);
+        Assert.Equal(new LoadCheckValue("Km por día", 60m, "km/día", LoadCheckValueOrigin.Vehicle), control.Values[2]);
+        Assert.Equal(8m, control.Values[4].Value);
+        Assert.Equal(9.6m, control.Values[6].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_ReportsAnAdjustedPerformance()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await UpdateVehicleAsync(vehicle.Id, tankLiters: 41m, kmPerLiter: 10m, kmPerDay: null);
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-4), 200m, 25m);
+
+        var control = ExpectedConsumptionOf(created);
+        Assert.Equal(new LoadCheckValue("Rendimiento", 10m, "km/L", LoadCheckValueOrigin.Adjusted), control.Values[3]);
+        Assert.Equal(12m, control.Values[4].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_TwoLoadsOfTheSameDay_AreSummedAndBothShareTheResult()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+        var first = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 250m, 25m);
+        Assert.Equal(LoadCheckResult.Passed, ExpectedConsumptionOf(first).Result);
+
+        var second = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 250m, 25m);
+
+        var secondControl = ExpectedConsumptionOf(second);
+        Assert.Equal(LoadCheckResult.Alert, secondControl.Result);
+        Assert.Equal(20m, secondControl.Values[0].Value);
+        var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
+        var firstNow = ExpectedConsumptionOf(listed[first.Id]);
+        Assert.Equal(LoadCheckResult.Alert, firstNow.Result);
+        Assert.Equal(LoadCheckSeverity.Medium, firstNow.Severity);
+        Assert.Equal(secondControl.Values, firstNow.Values);
+        Assert.Equal(secondControl.Formula, firstNow.Formula);
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().Where(c => c.Control == LoadControl.ExpectedConsumption).ToListAsync());
+        Assert.Equal(3, saved.Count);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_TwoLoadsOfTheFirstDay_AreBothNotEvaluated()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var second = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var items = (await ListAsync(companyA.Id, "")).Items;
+        Assert.All(items, l => Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", ExpectedConsumptionOf(l).Reason));
+        Assert.Equal(2, items.Count);
+        Assert.Contains(items, l => l.Id == second.Id);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_ALoadWithAnEarlierDate_ReevaluatesTheFollowingGroup()
+    {
+        await SetUpDriverWithVehicleAsync();
+        var first = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-10), 200m, 25m);
+        var later = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-4), 1025m, 25m);
+        Assert.Equal(LoadCheckResult.Passed, ExpectedConsumptionOf(later).Result);
+
+        var middle = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-8), 500m, 25m);
+
+        Assert.Equal(LoadCheckResult.Alert, ExpectedConsumptionOf(middle).Result);
+        var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
+        var laterNow = ExpectedConsumptionOf(listed[later.Id]);
+        Assert.Equal(LoadCheckResult.Alert, laterNow.Result);
+        Assert.Equal(4m, laterNow.Values[1].Value);
+        Assert.Equal(38.4m, laterNow.Values[6].Value);
+        Assert.Equal(
+            "Es la primera carga del vehículo, no hay carga anterior.",
+            ExpectedConsumptionOf(listed[first.Id]).Reason);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_ALoadBeforeEveryOtherLoad_TurnsTheFormerFirstLoadIntoAnEvaluatedOne()
+    {
+        await SetUpDriverWithVehicleAsync();
+        var formerFirst = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-4), 200m, 25m);
+        Assert.Equal(LoadCheckResult.NotEvaluated, ExpectedConsumptionOf(formerFirst).Result);
+
+        var older = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-6), 200m, 25m);
+
+        Assert.Equal(LoadCheckResult.NotEvaluated, ExpectedConsumptionOf(older).Result);
+        var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
+        var now = ExpectedConsumptionOf(listed[formerFirst.Id]);
+        Assert.Equal(LoadCheckResult.Passed, now.Result);
+        Assert.Equal(2m, now.Values[1].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_ChangingSettingsLater_DoesNotAlterLoadsOfOtherDays()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-10), 200m, 25m);
+        var alerted = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-8), 500m, 25m);
+        var passed = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-6), 250m, 25m);
+        Assert.Equal(LoadCheckResult.Alert, ExpectedConsumptionOf(alerted).Result);
+        Assert.Equal(LoadCheckResult.Passed, ExpectedConsumptionOf(passed).Result);
+
+        await UpdatePerformanceToleranceAsync(companyA.Id, 100m);
+        await UpdateVehicleAsync(vehicle.Id, tankLiters: 41m, kmPerLiter: 5m, kmPerDay: 10m);
+        var newest = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-4), 200m, 25m);
+
+        var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
+        Assert.Equal(alerted.Checks[2].Values, ExpectedConsumptionOf(listed[alerted.Id]).Values);
+        Assert.Equal(LoadCheckResult.Alert, ExpectedConsumptionOf(listed[alerted.Id]).Result);
+        Assert.Equal(passed.Checks[2].Values, ExpectedConsumptionOf(listed[passed.Id]).Values);
+        Assert.Equal(100m, ExpectedConsumptionOf(newest).Values[5].Value);
+        Assert.Equal(4m, ExpectedConsumptionOf(newest).Values[4].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_TheReevaluatedGroupUsesTheCurrentSettingsWhileTheOneBeforeIsUntouched()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-10), 200m, 25m);
+        var before = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-8), 400m, 25m);
+        var following = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-6), 400m, 25m);
+        Assert.Equal(15m, ExpectedConsumptionOf(following).Values[3].Value);
+
+        await UpdateVehicleAsync(vehicle.Id, tankLiters: 41m, kmPerLiter: 12m, kmPerDay: null);
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-7), 100m, 25m);
+
+        var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
+        Assert.Equal(before.Checks[2].Values, ExpectedConsumptionOf(listed[before.Id]).Values);
+        var followingNow = ExpectedConsumptionOf(listed[following.Id]);
+        Assert.Equal(12m, followingNow.Values[3].Value);
+        Assert.Equal(1m, followingNow.Values[1].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_CountsCalendarDaysAcrossMonthsAndYears()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, new DateOnly(2025, 12, 30), 200m, 25m);
+        var acrossYear = await CreateLoadAsync("QR0001", station.Id, new DateOnly(2026, 1, 2), 200m, 25m);
+        var acrossMonth = await CreateLoadAsync("QR0001", station.Id, new DateOnly(2026, 3, 1), 200m, 25m);
+
+        Assert.Equal(3m, ExpectedConsumptionOf(acrossYear).Values[1].Value);
+        Assert.Equal(58m, ExpectedConsumptionOf(acrossMonth).Values[1].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_LoadsWithoutDriverDoNotFormGroups()
+    {
+        await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+
+        var orphan = await CreateLoadAsync("QR9999", station.Id, Today.AddDays(-3), 200m, 25m);
+
+        Assert.Equal("La tarjeta no pertenece a ningún conductor.", ExpectedConsumptionOf(orphan).Reason);
+        var next = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-2), 200m, 25m);
+        Assert.Equal(3m, ExpectedConsumptionOf(next).Values[1].Value);
+    }
+
+    [Fact]
+    public async Task ExpectedConsumption_IsIsolatedByCompany()
+    {
+        await SetUpDriverWithVehicleAsync();
+        factory.CorporateDirectory.Users["empresa-b"] = [new CorporateUser("user-bea", "Bea", null)];
+        factory.CorporateDirectory.Cards["empresa-b"] = [new CorporateCard("user-bea", "QR0002")];
+        var vehicleB = await CreateVehicleAsync(companyB.Id, "XYZ-999");
+        await CreateDriverAsync(companyB.Id, "user-bea", vehicleB.Id, "QR0002");
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+        var loadA = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 500m, 25m);
+
+        var firstOfB = await ReadAsync<FuelLoadResponse>(await SendAsync(
+            HttpMethod.Post,
+            "/api/fuel-loads",
+            companyB.Id,
+            new { cardNumber = "QR0002", fuelStationId = station.Id, loadDate = Today.AddDays(-3), amount = 500m, pricePerLiter = 25m }));
+
+        Assert.Equal("Es la primera carga del vehículo, no hay carga anterior.", ExpectedConsumptionOf(firstOfB).Reason);
+        Assert.Equal(LoadCheckResult.Alert, ExpectedConsumptionOf((await ListAsync(companyA.Id, "")).Items.Single(l => l.Id == loadA.Id)).Result);
+        var itemsB = (await ListAsync(companyB.Id, "")).Items;
+        Assert.Equal(firstOfB.Id, Assert.Single(itemsB).Id);
+        Assert.Single((await QueryForCompanyAsync(companyB.Id, db => db.Set<LoadCheck>().Where(c => c.Control == LoadControl.ExpectedConsumption).ToListAsync())));
+    }
+
+    private static LoadCheckResponse ExpectedConsumptionOf(FuelLoadResponse load) =>
+        load.Checks.Single(c => c.Control == LoadControl.ExpectedConsumption);
+
+    private async Task UpdateVehicleAsync(Guid vehicleId, decimal tankLiters, decimal kmPerLiter, decimal? kmPerDay) =>
+        (await SendAsync(
+            HttpMethod.Put,
+            $"/api/vehicles/{vehicleId}",
+            companyA.Id,
+            new { tankLiters, combinedKmPerLiter = kmPerLiter, kmPerDay })).EnsureSuccessStatusCode();
+
+    private async Task UpdatePerformanceToleranceAsync(Guid clientId, decimal percent) =>
+        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = percent, priceTolerancePercent = 20m, defaultKmPerDay = 120m }))
+            .EnsureSuccessStatusCode();
 
     private async Task<VehicleResponse> SetUpDriverWithVehicleAsync()
     {
