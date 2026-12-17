@@ -61,7 +61,8 @@ public class FuelLoadListService(AppDbContext db)
         row.Load.DriverId,
         row.DriverName,
         row.Load.VehicleId,
-        row.VehiclePlate);
+        row.VehiclePlate,
+        FuelLoadLinkRules.Of(row.Load.DriverId, row.Load.VehicleId));
 
     private IQueryable<Row> Rows() =>
         from l in db.Set<FuelLoad>().AsNoTracking()
