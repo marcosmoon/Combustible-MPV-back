@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217040123_AddFuelLoadLiters";
+    public override string LastMigrationId => "20261217105812_AddLoadChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -344,6 +344,53 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_FuelLoads_Liters", "[Liters] > 0");
 
                         t.HasCheckConstraint("CK_FuelLoads_PricePerLiter", "[PricePerLiter] > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.FuelLoads.LoadCheck", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Control")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("FuelLoadId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<string>("Severity")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CompanyId");
+
+                b.HasIndex("FuelLoadId", "Control")
+                    .IsUnique();
+
+                b.ToTable("LoadChecks", t =>
+                    {
+                        t.HasCheckConstraint("CK_LoadChecks_Reason", "([Result] = 'NotEvaluated' AND [Reason] IS NOT NULL AND LEN([Reason]) > 0) OR ([Result] <> 'NotEvaluated' AND [Reason] IS NULL)");
+
+                        t.HasCheckConstraint("CK_LoadChecks_Severity", "([Result] = 'Alert' AND [Severity] IS NOT NULL) OR ([Result] <> 'Alert' AND [Severity] IS NULL)");
                     });
             });
 
@@ -1220,6 +1267,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("VehicleId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.FuelLoads.LoadCheck", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.FuelLoads.FuelLoad", null)
+                    .WithMany()
+                    .HasForeignKey("FuelLoadId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.SourceMonitoring.Sync.DataSyncError", b =>

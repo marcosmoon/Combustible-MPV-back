@@ -67,6 +67,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<LoadCheck>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<FuelLoad>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Driver>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Vehicle>().IgnoreQueryFilters().ExecuteDeleteAsync();
@@ -87,6 +88,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<LoadCheck>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<FuelLoad>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<CompanyUser>().ExecuteDeleteAsync();
         await db.Set<ClientSettings>().ExecuteDeleteAsync();

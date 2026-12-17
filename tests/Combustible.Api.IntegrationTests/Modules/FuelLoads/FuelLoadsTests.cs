@@ -494,6 +494,87 @@ public class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(complete.LoadLink, items[complete.Id].LoadLink);
     }
 
+    [Fact]
+    public async Task Capture_CreatesExactlyThreeChecksInTheDatabaseAndTheResponse()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        Assert.Equal(3, saved.Count);
+        Assert.All(saved, c => Assert.Equal(created.Id, c.FuelLoadId));
+        Assert.Equal(
+            [LoadControl.TankCapacity, LoadControl.FuelPrice, LoadControl.ExpectedConsumption],
+            created.Checks.Select(c => c.Control));
+    }
+
+    [Fact]
+    public async Task Capture_WithoutDriver_LeavesEveryControlNotEvaluatedWithItsReason()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
+        Assert.All(created.Checks, c =>
+        {
+            Assert.Equal(LoadCheckResult.NotEvaluated, c.Result);
+            Assert.Equal("La tarjeta no pertenece a ningún conductor.", c.Reason);
+        });
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+        Assert.All(saved, c => Assert.Equal(LoadCheckResult.NotEvaluated, c.Result));
+    }
+
+    [Fact]
+    public async Task Capture_WithoutVehicle_LeavesEveryControlNotEvaluatedWithItsReason()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        await CreateDriverAsync(companyA.Id, "user-ana", null, "QR0001");
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
+        Assert.All(created.Checks, c => Assert.Equal("El conductor no tiene vehículo habitual.", c.Reason));
+    }
+
+    [Fact]
+    public async Task Capture_WithDriverAndVehicle_NeverShowsTheLoadAsPassedWhileControlsAreUnavailable()
+    {
+        RegisterCorporateUser("user-ana", "QR0001");
+        var vehicle = await CreateVehicleAsync(companyA.Id, "ABC-123");
+        await CreateDriverAsync(companyA.Id, "user-ana", vehicle.Id, "QR0001");
+
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
+        Assert.All(created.Checks, c => Assert.Equal("Control aún no disponible.", c.Reason));
+    }
+
+    [Fact]
+    public async Task List_ReturnsTheEvaluationAndTheChecksOfEachRow()
+    {
+        var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        var row = Assert.Single((await ListAsync(companyA.Id, "")).Items);
+
+        Assert.Equal(created.Evaluation, row.Evaluation);
+        Assert.Equal(LoadCheckResult.NotEvaluated, row.Evaluation);
+        Assert.Equal(
+            [LoadControl.TankCapacity, LoadControl.FuelPrice, LoadControl.ExpectedConsumption],
+            row.Checks.Select(c => c.Control));
+        Assert.All(row.Checks, c => Assert.False(string.IsNullOrWhiteSpace(c.Reason)));
+    }
+
+    [Fact]
+    public async Task LoadChecks_AreIsolatedByCompany()
+    {
+        await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
+
+        var fromCompanyB = await QueryForCompanyAsync(companyB.Id, db => db.Set<LoadCheck>().ToListAsync());
+        var fromCompanyA = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
+
+        Assert.Empty(fromCompanyB);
+        Assert.Equal(3, fromCompanyA.Count);
+        Assert.Empty((await ListAsync(companyB.Id, "")).Items);
+    }
+
     private async Task<PagedResponse<FuelLoadResponse>> ListAsync(Guid companyId, string query) =>
         await ReadAsync<PagedResponse<FuelLoadResponse>>(
             await SendAsync(HttpMethod.Get, $"/api/fuel-loads{query}", companyId));

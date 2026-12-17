@@ -59,6 +59,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
 
     public DbSet<FuelLoad> FuelLoads => Set<FuelLoad>();
 
+    public DbSet<LoadCheck> LoadChecks => Set<LoadCheck>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
@@ -66,5 +68,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
         modelBuilder.Entity<Vehicle>().HasQueryFilter(v => v.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<Driver>().HasQueryFilter(d => d.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<FuelLoad>().HasQueryFilter(l => l.CompanyId == CurrentCompanyId);
+        modelBuilder.Entity<LoadCheck>().HasQueryFilter(c => c.CompanyId == CurrentCompanyId);
     }
 }
