@@ -22,6 +22,9 @@ public partial class FuelLoadsTests
         LoadControl.ActualYield,
         LoadControl.Splitting,
         LoadControl.Schedule,
+        LoadControl.TicketDuplicate,
+        LoadControl.TicketAmount,
+        LoadControl.TicketDeadline,
     ];
 
     [Fact]
@@ -37,7 +40,7 @@ public partial class FuelLoadsTests
             Assert.Equal(LoadCheckResult.Passed, ControlOf(load, control).Result);
         }
 
-        Assert.Equal(11, load.Checks.Count);
+        Assert.Equal(14, load.Checks.Count);
         Assert.Equal(LoadAuthorization.Authorized, (await StoredLoadAsync(load.Id)).Authorization);
     }
 
@@ -65,7 +68,7 @@ public partial class FuelLoadsTests
         });
         Assert.Equal(LoadAuthorization.Unauthorized, (await StoredLoadAsync(load.Id)).Authorization);
         var stored = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().Where(c => c.FuelLoadId == load.Id).CountAsync());
-        Assert.Equal(11, stored);
+        Assert.Equal(14, stored);
         var listed = Assert.Single((await ListAsync(companyA.Id, "")).Items);
         Assert.Equal(LoadAuthorization.Unauthorized, listed.Authorization);
     }
@@ -359,7 +362,9 @@ public partial class FuelLoadsTests
     public async Task List_FiltersByAuthorizationAndComposesWithTheOtherFilters()
     {
         var vehicle = await CreateCapVehicleAsync("CAP-001");
-        var authorized = await CaptureCapAsync(vehicle.Id, Base, "08:00", 10_000, 20m);
+        var withTicket = CapBody(vehicle.Id, Base, "08:00", 10_000, 20m);
+        withTicket["ticketUuid"] = Guid.NewGuid().ToString();
+        var authorized = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, withTicket));
         var blocked = CapBody(vehicle.Id, Base, "12:00", 10_100, 20m, routeKm: 200m);
         blocked["faceMatch"] = false;
         var unauthorized = await ReadAsync<FuelLoadResponse>(await PostLoadAsync("/api/fuel-loads", companyA.Id, blocked));
@@ -465,6 +470,8 @@ public partial class FuelLoadsTests
                 restrictedHoursEnd = 0,
                 capMarginPercent = margin,
                 defaultDistanceKm = defaultDistance,
+                ticketDeadlineDays = 5,
+                ticketAmountTolerancePercent = 1m,
                 identityMode = identity,
                 amountCapMode = amountCap,
                 gpsMode = gps,

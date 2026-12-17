@@ -94,6 +94,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(6, saved.Settings.RestrictedHoursEnd);
         Assert.Equal(15m, saved.Settings.CapMarginPercent);
         Assert.Equal(120m, saved.Settings.DefaultDistanceKm);
+        Assert.Equal((5, 1m), (saved.Settings.TicketDeadlineDays, saved.Settings.TicketAmountTolerancePercent));
         Assert.Equal(ControlMode.Blocking, saved.Settings.IdentityMode);
         Assert.Equal(ControlMode.Blocking, saved.Settings.AmountCapMode);
         Assert.Equal(ControlMode.Informative, saved.Settings.GpsMode);
@@ -205,7 +206,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 12.5m, priceTolerancePercent = 8m, defaultKmPerDay = 90m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 12.5m, priceTolerancePercent = 8m, defaultKmPerDay = 90m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -232,7 +233,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 0m, priceTolerancePercent = 100m, defaultKmPerDay = 0.01m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 0m, priceTolerancePercent = 100m, defaultKmPerDay = 0.01m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -250,7 +251,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = -1m, priceTolerancePercent = 101m, defaultKmPerDay = 0m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = -1m, priceTolerancePercent = 101m, defaultKmPerDay = 0m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
@@ -288,6 +289,8 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal("Captura el fin del horario restringido.", Assert.Single(problem.Errors["restrictedHoursEnd"]));
         Assert.Equal("Captura el margen del monto tope.", Assert.Single(problem.Errors["capMarginPercent"]));
         Assert.Equal("Captura la distancia por defecto.", Assert.Single(problem.Errors["defaultDistanceKm"]));
+        Assert.Equal("Captura el plazo de comprobación.", Assert.Single(problem.Errors["ticketDeadlineDays"]));
+        Assert.Equal("Captura la tolerancia del monto del ticket.", Assert.Single(problem.Errors["ticketAmountTolerancePercent"]));
         Assert.Equal("Captura el modo del control de identidad (Blocking o Informative).", Assert.Single(problem.Errors["identityMode"]));
         Assert.Equal("Captura el modo del control de monto tope (Blocking o Informative).", Assert.Single(problem.Errors["amountCapMode"]));
         Assert.Equal("Captura el modo del control de presencia en la gasolinera (Blocking o Informative).", Assert.Single(problem.Errors["gpsMode"]));
@@ -299,7 +302,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
     {
         var response = await factory.CreateClient().PutAsJsonAsync(
             $"/api/clients/{Guid.NewGuid()}/settings",
-            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 100m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -313,7 +316,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 12.345m, priceTolerancePercent = 99.994m, defaultKmPerDay = 90.005m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 12.345m, priceTolerancePercent = 99.994m, defaultKmPerDay = 90.005m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -336,7 +339,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 0.004m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 0.004m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
@@ -355,7 +358,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 1_000_000m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 10m, priceTolerancePercent = 10m, defaultKmPerDay = 1_000_000m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
@@ -371,7 +374,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 3.5m, restrictedHoursStart = 0, restrictedHoursEnd = 23, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = 3.5m, restrictedHoursStart = 0, restrictedHoursEnd = 23, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -442,6 +445,74 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateSettings_SavesTheTicketParameters()
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync($"/api/clients/{created.Id}/settings", TicketBody(30, 2.505m));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
+        Assert.Equal((30, 2.51m), (updated.TicketDeadlineDays, updated.TicketAmountTolerancePercent));
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal((30, 2.51m), (saved.TicketDeadlineDays, saved.TicketAmountTolerancePercent));
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(90, 100)]
+    public async Task UpdateSettings_AcceptsTheBoundariesOfTheTicketParameters(int days, double tolerance)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync($"/api/clients/{created.Id}/settings", TicketBody(days, (decimal)tolerance));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(0, 1, "ticketDeadlineDays", "El plazo de comprobación debe estar entre 1 y 90 días.")]
+    [InlineData(91, 1, "ticketDeadlineDays", "El plazo de comprobación debe estar entre 1 y 90 días.")]
+    [InlineData(5, -0.01, "ticketAmountTolerancePercent", "La tolerancia del monto del ticket debe estar entre 0 y 100.")]
+    [InlineData(5, 100.01, "ticketAmountTolerancePercent", "La tolerancia del monto del ticket debe estar entre 0 y 100.")]
+    public async Task UpdateSettings_WithTicketParametersOutOfRange_ReturnsAFieldErrorAndKeepsTheValues(int days, double tolerance, string field, string message)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
+        var client = factory.CreateClient();
+        var created = await ActivateAsync(client, "empresa-a");
+
+        var response = await client.PutAsJsonAsync($"/api/clients/{created.Id}/settings", TicketBody(days, (decimal)tolerance));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<ProblemResponse>(Json))!;
+        Assert.Equal(message, Assert.Single(problem.Errors[field]));
+        var saved = await QueryAsync(db => db.Set<ClientSettings>().AsNoTracking().SingleAsync(s => s.CompanyId == created.Id));
+        Assert.Equal((5, 1m), (saved.TicketDeadlineDays, saved.TicketAmountTolerancePercent));
+    }
+
+    private static object TicketBody(int days, decimal tolerance) => new
+    {
+        performanceTolerancePercent = 20m,
+        priceTolerancePercent = 5m,
+        defaultKmPerDay = 120m,
+        splittingWindowHours = 2m,
+        restrictedHoursStart = 22,
+        restrictedHoursEnd = 6,
+        capMarginPercent = 15m,
+        defaultDistanceKm = 120m,
+        ticketDeadlineDays = days,
+        ticketAmountTolerancePercent = tolerance,
+        identityMode = "Blocking",
+        amountCapMode = "Blocking",
+        gpsMode = "Informative",
+        odometerPhotoMode = "Informative",
+    };
+
+    [Fact]
     public async Task UpdateSettings_WithAnUnknownMode_ReturnsBadRequestAndKeepsTheModes()
     {
         factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-a", "Empresa A"));
@@ -465,6 +536,8 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         restrictedHoursEnd = 6,
         capMarginPercent = margin,
         defaultDistanceKm = distance,
+        ticketDeadlineDays = 5,
+        ticketAmountTolerancePercent = 1m,
         identityMode = identity,
         amountCapMode = amountCap,
         gpsMode = gps,
@@ -483,7 +556,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = (decimal)window, restrictedHoursStart = start, restrictedHoursEnd = end, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = (decimal)window, restrictedHoursStart = start, restrictedHoursEnd = end, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ClientSettingsResponse>(Json))!;
@@ -506,7 +579,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
 
         var response = await client.PutAsJsonAsync(
             $"/api/clients/{created.Id}/settings",
-            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = (decimal)window, restrictedHoursStart = start, restrictedHoursEnd = end, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 120m, splittingWindowHours = (decimal)window, restrictedHoursStart = start, restrictedHoursEnd = end, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = (await response.Content.ReadFromJsonAsync<ProblemResponse>(Json))!;

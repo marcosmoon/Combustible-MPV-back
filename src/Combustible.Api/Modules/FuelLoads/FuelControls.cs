@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Combustible.Api.Modules.FuelLoads;
 
 /// <summary>What a control needs to know about a load; grows as each control gets its formula.</summary>
@@ -33,7 +35,13 @@ public record ControlInput(
     decimal Amount = 0,
     decimal? RouteKm = null,
     decimal CapMarginPercent = 0,
-    decimal DefaultDistanceKm = 0);
+    decimal DefaultDistanceKm = 0,
+    string? TicketUuid = null,
+    decimal? TicketAmount = null,
+    int OtherTicketLoads = 0,
+    decimal TicketAmountTolerancePercent = 0,
+    int TicketDeadlineDays = 0,
+    DateOnly? Today = null);
 
 public record ControlOutcome(
     LoadCheckResult Result,
@@ -68,6 +76,12 @@ public static class FuelControls
     public const string GpsFormula = "la ubicación no está dentro del radio de la estación";
     public const string OdometerPhotoFormula = "la foto del odómetro no se tomó con la cámara";
     public const string AmountCapFormula = "importe > mín(distancia ÷ rendimiento, tanque) × precio de referencia × (1 + margen)";
+    public const string NoTicketReason = "La carga no tiene ticket.";
+    public const string NoTicketAmountReason = "El ticket no tiene monto.";
+    public const string NoTodayReason = "No se conoce la fecha de hoy.";
+    public const string TicketDuplicateFormula = "otra carga de la empresa con el mismo UUID del ticket";
+    public const string TicketAmountFormula = "|monto del ticket − monto de la carga| ÷ monto de la carga > tolerancia";
+    public const string TicketDeadlineFormula = "sin ticket después de la fecha de la carga + plazo de comprobación";
     public const decimal MinimumDaysForDistance = 0.25m;
     public const string TankFormula = "litros > capacidad del tanque";
     public const string PriceFormula = "precio por litro > referencia × (1 + tolerancia)";
@@ -152,6 +166,87 @@ public static class FuelControls
 
         values.Add(new("Distancia esperada", input.DefaultDistanceKm, "km", LoadCheckValueOrigin.ClientSettings));
         return input.DefaultDistanceKm;
+    }
+
+    /// <summary>
+    /// Alert (critical) when another authorized load of the company has the same ticket UUID; the caller feeds how many
+    /// other loads there are. Without a UUID there is nothing to compare.
+    /// </summary>
+    public static ControlOutcome CheckTicketDuplicate(ControlInput input)
+    {
+        if (string.IsNullOrEmpty(input.TicketUuid))
+        {
+            return ControlOutcome.NotEvaluated(NoTicketReason);
+        }
+
+        IReadOnlyList<LoadCheckValue> values =
+        [
+            new("Cargas con el mismo UUID", input.OtherTicketLoads + 1, "cargas", LoadCheckValueOrigin.Calculated),
+        ];
+        return input.OtherTicketLoads > 0
+            ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Critical, null, TicketDuplicateFormula, values)
+            : new ControlOutcome(LoadCheckResult.Passed, null, null, TicketDuplicateFormula, values);
+    }
+
+    /// <summary>
+    /// Alert (medium) when the ticket amount differs from the load amount by more than the tolerance. The difference is
+    /// |ticket − load| ÷ load, rounded to 2 decimals so what is shown is what was compared; exactly the tolerance passes.
+    /// </summary>
+    public static ControlOutcome CheckTicketAmount(ControlInput input)
+    {
+        if (string.IsNullOrEmpty(input.TicketUuid))
+        {
+            return ControlOutcome.NotEvaluated(NoTicketReason);
+        }
+
+        if (input.TicketAmount is not { } ticketAmount)
+        {
+            return ControlOutcome.NotEvaluated(NoTicketAmountReason);
+        }
+
+        var difference = Math.Round(Math.Abs(ticketAmount - input.Amount) / input.Amount * 100m, 2, MidpointRounding.AwayFromZero);
+        IReadOnlyList<LoadCheckValue> values =
+        [
+            new("Monto del ticket", ticketAmount, "MXN", LoadCheckValueOrigin.Ticket),
+            new("Monto de la carga", input.Amount, "MXN", LoadCheckValueOrigin.Capture),
+            new("Diferencia", difference, "%", LoadCheckValueOrigin.Calculated),
+            new("Tolerancia", input.TicketAmountTolerancePercent, "%", LoadCheckValueOrigin.ClientSettings),
+        ];
+        return difference > input.TicketAmountTolerancePercent
+            ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, TicketAmountFormula, values)
+            : new ControlOutcome(LoadCheckResult.Passed, null, null, TicketAmountFormula, values);
+    }
+
+    /// <summary>
+    /// A load with a ticket passes. Without one it is pending until load date + deadline days (inclusive, Mexico City
+    /// date in <see cref="ControlInput.Today"/>) and alerts (medium) the day after; the alert text lives in the formula
+    /// because an alert row has no reason.
+    /// </summary>
+    public static ControlOutcome CheckTicketDeadline(ControlInput input)
+    {
+        var deadline = new LoadCheckValue("Plazo de comprobación", input.TicketDeadlineDays, "días", LoadCheckValueOrigin.ClientSettings);
+        if (!string.IsNullOrEmpty(input.TicketUuid))
+        {
+            return new ControlOutcome(LoadCheckResult.Passed, null, null, TicketDeadlineFormula, [deadline]);
+        }
+
+        if (input.LoadDate is not { } loadDate || input.Today is not { } today)
+        {
+            return ControlOutcome.NotEvaluated(input.LoadDate is null ? NoLoadMomentReason : NoTodayReason);
+        }
+
+        var dueDate = loadDate.AddDays(input.TicketDeadlineDays);
+        if (today <= dueDate)
+        {
+            return ControlOutcome.NotEvaluated($"Pendiente de comprobar. Vence el {dueDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.");
+        }
+
+        return new ControlOutcome(
+            LoadCheckResult.Alert,
+            LoadCheckSeverity.Medium,
+            null,
+            $"Venció el plazo de comprobación ({input.TicketDeadlineDays} días)",
+            [deadline, new("Días de atraso", today.DayNumber - dueDate.DayNumber, "días", LoadCheckValueOrigin.Calculated)]);
     }
 
     private static ControlOutcome FlagControl(bool passed, LoadCheckSeverity severity, string formula) =>
@@ -403,6 +498,9 @@ public static class FuelControls
         LoadControl.ActualYield => CheckActualYield(input),
         LoadControl.Splitting => CheckSplitting(input),
         LoadControl.Schedule => CheckSchedule(input),
+        LoadControl.TicketDuplicate => CheckTicketDuplicate(input),
+        LoadControl.TicketAmount => CheckTicketAmount(input),
+        LoadControl.TicketDeadline => CheckTicketDeadline(input),
         _ => throw new ArgumentOutOfRangeException(nameof(control)),
     };
 

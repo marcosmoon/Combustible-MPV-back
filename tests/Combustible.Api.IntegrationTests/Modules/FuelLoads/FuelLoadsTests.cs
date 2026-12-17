@@ -48,6 +48,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         LoadControl.ActualYield,
         LoadControl.Splitting,
         LoadControl.Schedule,
+        LoadControl.TicketDuplicate,
+        LoadControl.TicketAmount,
+        LoadControl.TicketDeadline,
     ];
 
     private static readonly LoadControl[] FlagControls = [LoadControl.Identity, LoadControl.Gps, LoadControl.OdometerPhoto];
@@ -539,7 +542,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var created = await CreateLoadAsync("QR0001", station.Id, Today, 500m, 25m);
 
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
-        Assert.Equal(11, saved.Count);
+        Assert.Equal(14, saved.Count);
         Assert.All(saved, c => Assert.Equal(created.Id, c.FuelLoadId));
         Assert.Equal(AllControls, created.Checks.Select(c => c.Control));
     }
@@ -556,7 +559,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             created.Checks.Where(c => CardControls.Contains(c.Control)),
             c => Assert.Equal("La tarjeta no pertenece a ningún conductor.", c.Reason));
         Assert.All(
-            created.Checks.Where(c => !CardControls.Contains(c.Control) && !FlagControls.Contains(c.Control)),
+            created.Checks.Where(c => !CardControls.Contains(c.Control) && !FlagControls.Contains(c.Control) && !LoadCheckRules.TicketControls.Contains(c.Control)),
             c => Assert.Equal("La carga no tiene vehículo.", c.Reason));
         var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
         Assert.All(saved.Where(c => !FlagControls.Contains(c.Control)), c => Assert.Equal(LoadCheckResult.NotEvaluated, c.Result));
@@ -575,7 +578,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             created.Checks.Where(c => CardControls.Contains(c.Control)),
             c => Assert.Equal("El conductor no tiene vehículo habitual.", c.Reason));
         Assert.All(
-            created.Checks.Where(c => !CardControls.Contains(c.Control) && !FlagControls.Contains(c.Control)),
+            created.Checks.Where(c => !CardControls.Contains(c.Control) && !FlagControls.Contains(c.Control) && !LoadCheckRules.TicketControls.Contains(c.Control)),
             c => Assert.Equal("La carga no tiene vehículo.", c.Reason));
     }
 
@@ -870,7 +873,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var fromCompanyA = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().ToListAsync());
 
         Assert.Empty(fromCompanyB);
-        Assert.Equal(11, fromCompanyA.Count);
+        Assert.Equal(14, fromCompanyA.Count);
         Assert.Empty((await ListAsync(companyB.Id, "")).Items);
     }
 
@@ -942,8 +945,9 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
 
         var created = await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-3), 400m, 25m);
 
-        Assert.All(created.Checks, c => Assert.Equal(LoadCheckResult.Passed, c.Result));
-        Assert.Equal(LoadCheckResult.Passed, created.Evaluation);
+        // The load has no ticket yet: the ticket controls are pending, every other control passed.
+        Assert.All(created.Checks.Where(c => !LoadCheckRules.TicketControls.Contains(c.Control)), c => Assert.Equal(LoadCheckResult.Passed, c.Result));
+        Assert.Equal(LoadCheckResult.NotEvaluated, created.Evaluation);
     }
 
     [Fact]
@@ -1620,7 +1624,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
             new { tankLiters, combinedKmPerLiter = kmPerLiter, kmPerDay })).EnsureSuccessStatusCode();
 
     private async Task UpdatePerformanceToleranceAsync(Guid clientId, decimal percent) =>
-        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = percent, priceTolerancePercent = 20m, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0, capMarginPercent = 15m, defaultDistanceKm = 9999.99m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
+        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = percent, priceTolerancePercent = 20m, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0, capMarginPercent = 15m, defaultDistanceKm = 9999.99m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
             .EnsureSuccessStatusCode();
 
     private async Task<VehicleResponse> SetUpDriverWithVehicleAsync()
@@ -1664,7 +1668,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         });
 
     private async Task UpdatePriceToleranceAsync(Guid clientId, decimal percent) =>
-        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = 20m, priceTolerancePercent = percent, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0, capMarginPercent = 15m, defaultDistanceKm = 9999.99m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
+        (await superadmin.PutAsJsonAsync($"/api/clients/{clientId}/settings", new { performanceTolerancePercent = 20m, priceTolerancePercent = percent, defaultKmPerDay = 120m, splittingWindowHours = 2m, restrictedHoursStart = 0, restrictedHoursEnd = 0, capMarginPercent = 15m, defaultDistanceKm = 9999.99m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" }))
             .EnsureSuccessStatusCode();
 
     private async Task AdjustTankAsync(Guid vehicleId, decimal tankLiters) =>

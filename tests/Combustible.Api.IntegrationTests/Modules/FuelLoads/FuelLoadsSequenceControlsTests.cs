@@ -115,7 +115,7 @@ public partial class FuelLoadsTests
         Assert.Equal(LoadCheckResult.NotEvaluated, (await StoredCheckAsync(first.Id, LoadControl.OdometerConsistency)).Result);
         var otherAfter = await StoredCheckAsync(otherLoad.Id, LoadControl.OdometerConsistency);
         Assert.Equal((otherBefore.Result, otherBefore.Reason), (otherAfter.Result, otherAfter.Reason));
-        Assert.Equal(11, (await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().Where(c => c.FuelLoadId == last.Id).CountAsync())));
+        Assert.Equal(14, (await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().Where(c => c.FuelLoadId == last.Id).CountAsync())));
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public partial class FuelLoadsTests
         Assert.Equal(LoadCheckResult.NotEvaluated, ControlOf(loadB, LoadControl.OdometerConsistency).Result);
         Assert.Equal(storedBefore, await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().CountAsync()));
         Assert.Equal(LoadCheckResult.Passed, (await StoredCheckAsync(loadA.Id, LoadControl.Splitting)).Result);
-        Assert.Equal(11, await QueryForCompanyAsync(companyB.Id, db => db.Set<LoadCheck>().CountAsync()));
+        Assert.Equal(14, await QueryForCompanyAsync(companyB.Id, db => db.Set<LoadCheck>().CountAsync()));
     }
 
     [Fact]
@@ -383,6 +383,8 @@ public partial class FuelLoadsTests
                 restrictedHoursEnd = end,
                 capMarginPercent = 15m,
                 defaultDistanceKm = 9999.99m,
+                ticketDeadlineDays = 5,
+                ticketAmountTolerancePercent = 1m,
                 identityMode = "Blocking",
                 amountCapMode = "Blocking",
                 gpsMode = "Informative",

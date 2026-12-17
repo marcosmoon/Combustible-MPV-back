@@ -18,6 +18,9 @@ public record CaptureFuelLoadRequest(
     bool? GpsOnStation,
     bool? OdometerPhoto);
 
+/// <summary>Body of <c>PUT /api/fuel-loads/{id}/ticket</c>; the amount defaults to the load amount.</summary>
+public record AttachTicketRequest(string? TicketUuid, decimal? TicketAmount);
+
 public record FuelLoadResponse(
     Guid Id,
     string? CardNumber,

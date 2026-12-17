@@ -194,7 +194,7 @@ public class VehiclesTests(ApiFactory factory) : IAsyncLifetime
             HttpMethod.Put,
             $"/api/clients/{companyB.Id}/settings",
             null,
-            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 90m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" })).EnsureSuccessStatusCode();
+            new { performanceTolerancePercent = 20m, priceTolerancePercent = 5m, defaultKmPerDay = 90m, splittingWindowHours = 2m, restrictedHoursStart = 22, restrictedHoursEnd = 6, capMarginPercent = 15m, defaultDistanceKm = 120m, ticketDeadlineDays = 5, ticketAmountTolerancePercent = 1m, identityMode = "Blocking", amountCapMode = "Blocking", gpsMode = "Informative", odometerPhotoMode = "Informative" })).EnsureSuccessStatusCode();
 
         var vehicleA = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "KM-A"));
         var vehicleB = await ReadAsync<VehicleResponse>(await CreateAsync(companyB.Id, "KM-B"));

@@ -27,7 +27,14 @@ public static class LoadCheckRules
             LoadControl.ActualYield,
             LoadControl.Splitting,
             LoadControl.Schedule,
+            LoadControl.TicketDuplicate,
+            LoadControl.TicketAmount,
+            LoadControl.TicketDeadline,
         ];
+
+    /// <summary>Ticket controls need no vehicle sequence: they are evaluated directly at capture and when a ticket is attached.</summary>
+    public static readonly IReadOnlyList<LoadControl> TicketControls =
+        [LoadControl.TicketDuplicate, LoadControl.TicketAmount, LoadControl.TicketDeadline];
 
     public static readonly IReadOnlyList<LoadControl> Controls = [.. PreAuthorizationControls, .. ReconciliationControls];
 

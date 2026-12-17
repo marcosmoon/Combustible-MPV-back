@@ -17,6 +17,8 @@ public class ClientSettingsConfiguration : IEntityTypeConfiguration<ClientSettin
             t.HasCheckConstraint("CK_ClientSettings_RestrictedHoursEnd", "[RestrictedHoursEnd] >= 0 AND [RestrictedHoursEnd] <= 23");
             t.HasCheckConstraint("CK_ClientSettings_CapMarginPercent", "[CapMarginPercent] >= 0 AND [CapMarginPercent] <= 100");
             t.HasCheckConstraint("CK_ClientSettings_DefaultDistanceKm", "[DefaultDistanceKm] > 0");
+            t.HasCheckConstraint("CK_ClientSettings_TicketDeadlineDays", "[TicketDeadlineDays] >= 1 AND [TicketDeadlineDays] <= 90");
+            t.HasCheckConstraint("CK_ClientSettings_TicketAmountTolerancePercent", "[TicketAmountTolerancePercent] >= 0 AND [TicketAmountTolerancePercent] <= 100");
         });
 
         builder.HasKey(s => s.CompanyId);
@@ -27,6 +29,7 @@ public class ClientSettingsConfiguration : IEntityTypeConfiguration<ClientSettin
         builder.Property(s => s.SplittingWindowHours).HasPrecision(4, 1);
         builder.Property(s => s.CapMarginPercent).HasPrecision(5, 2);
         builder.Property(s => s.DefaultDistanceKm).HasPrecision(7, 2);
+        builder.Property(s => s.TicketAmountTolerancePercent).HasPrecision(5, 2);
         builder.Property(s => s.IdentityMode).HasConversion<string>().HasMaxLength(20);
         builder.Property(s => s.AmountCapMode).HasConversion<string>().HasMaxLength(20);
         builder.Property(s => s.GpsMode).HasConversion<string>().HasMaxLength(20);

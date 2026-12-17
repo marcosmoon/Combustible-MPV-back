@@ -44,6 +44,9 @@ public class LoadCheckRulesTests
             Check(LoadControl.ActualYield),
             Check(LoadControl.FuelPrice),
             Check(LoadControl.OdometerConsistency),
+            Check(LoadControl.TicketDeadline),
+            Check(LoadControl.TicketDuplicate),
+            Check(LoadControl.TicketAmount),
         };
 
         var responses = LoadCheckRules.ToResponses(checks);
