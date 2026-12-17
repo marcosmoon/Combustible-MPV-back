@@ -20,6 +20,18 @@ public enum LoadCheckSeverity
     Medium,
 }
 
+/// <summary>Where a value used by a control comes from; stored as text so the history stays readable.</summary>
+public enum LoadCheckValueOrigin
+{
+    Catalog,
+    Adjusted,
+    Ticket,
+    Calculated,
+}
+
+/// <summary>One value a control used (name, amount, unit and origin), saved with the check so history never changes.</summary>
+public record LoadCheckValue(string Name, decimal Value, string Unit, LoadCheckValueOrigin Origin);
+
 /// <summary>The result of one control for one fuel load; an alert is a check whose result is <c>Alert</c>.</summary>
 public class LoadCheck
 {
@@ -38,6 +50,12 @@ public class LoadCheck
 
     /// <summary>Why the control could not be evaluated; required when the result is <c>NotEvaluated</c>.</summary>
     public string? Reason { get; init; }
+
+    /// <summary>Human-readable comparison the control applied; null for checks saved before it existed.</summary>
+    public string? Formula { get; init; }
+
+    /// <summary>Values the control used with their origin; stored as JSON in <c>ValuesJson</c>, null when not recorded.</summary>
+    public IReadOnlyList<LoadCheckValue>? Values { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
 }

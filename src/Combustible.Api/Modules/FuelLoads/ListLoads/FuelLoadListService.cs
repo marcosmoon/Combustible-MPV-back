@@ -16,6 +16,7 @@ public class FuelLoadListService(AppDbContext db)
 
     public async Task<Outcome<PagedResponse<FuelLoadResponse>>> ListAsync(
         Guid? vehicleId,
+        bool onlyAlerts,
         int page,
         int pageSize,
         CancellationToken cancellationToken)
@@ -29,6 +30,12 @@ public class FuelLoadListService(AppDbContext db)
         if (vehicleId is { } filterId)
         {
             query = query.Where(r => r.Load.VehicleId == filterId);
+        }
+
+        if (onlyAlerts)
+        {
+            query = query.Where(r => db.Set<LoadCheck>()
+                .Any(c => c.FuelLoadId == r.Load.Id && c.Result == LoadCheckResult.Alert));
         }
 
         page = Math.Max(page, 1);
