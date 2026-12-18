@@ -16,6 +16,9 @@ public class LocationConfiguration : IEntityTypeConfiguration<Location>
         builder.Property(l => l.State).HasMaxLength(100);
         builder.Property(l => l.Municipality).HasMaxLength(100);
         builder.Property(l => l.Address).HasMaxLength(250);
+        builder.Property(l => l.Latitude).HasPrecision(9, 6);
+        builder.Property(l => l.Longitude).HasPrecision(9, 6);
+        builder.Property(l => l.PlaceId).HasMaxLength(300);
         builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(100);
         builder.Property(l => l.UpdatedBy).HasMaxLength(100);
 

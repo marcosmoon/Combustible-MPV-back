@@ -19,8 +19,12 @@ public class ClientSettingsConfiguration : IEntityTypeConfiguration<ClientSettin
             t.HasCheckConstraint("CK_ClientSettings_DefaultDistanceKm", "[DefaultDistanceKm] > 0");
             t.HasCheckConstraint("CK_ClientSettings_TicketDeadlineDays", "[TicketDeadlineDays] >= 1 AND [TicketDeadlineDays] <= 90");
             t.HasCheckConstraint("CK_ClientSettings_TicketAmountTolerancePercent", "[TicketAmountTolerancePercent] >= 0 AND [TicketAmountTolerancePercent] <= 100");
+            t.HasCheckConstraint("CK_ClientSettings_FixedPricePerLiter", "[FixedPricePerLiter] IS NULL OR [FixedPricePerLiter] > 0");
+            t.HasCheckConstraint("CK_ClientSettings_DeviationMarginPercent", "[DeviationMarginPercent] >= 0 AND [DeviationMarginPercent] <= 100");
         });
 
+        builder.Property(s => s.FixedPricePerLiter).HasPrecision(6, 2);
+        builder.Property(s => s.DeviationMarginPercent).HasPrecision(5, 2);
         builder.HasKey(s => s.CompanyId);
         builder.Property(s => s.CompanyId).ValueGeneratedNever();
         builder.Property(s => s.PerformanceTolerancePercent).HasPrecision(5, 2);

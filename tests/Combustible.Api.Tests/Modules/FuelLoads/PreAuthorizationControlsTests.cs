@@ -230,7 +230,7 @@ public class PreAuthorizationControlsTests
         ControlMode amountCap = ControlMode.Blocking,
         ControlMode gps = ControlMode.Informative,
         ControlMode photo = ControlMode.Informative) =>
-        new(20m, 5m, 120m, 2m, 22, 6, 15m, 120m, 5, 1m, identity, amountCap, gps, photo);
+        new(20m, 5m, 120m, 2m, 22, 6, 15m, 120m, 5, 1m, identity, amountCap, gps, photo, true, null, 10m);
 
     private static Dictionary<LoadControl, ControlOutcome> Outcomes(params LoadControl[] alerts) =>
         LoadCheckRules.PreAuthorizationControls.ToDictionary(

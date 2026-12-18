@@ -15,6 +15,13 @@ public class Location
 
     public string? Address { get; set; }
 
+    public decimal? Latitude { get; set; }
+
+    public decimal? Longitude { get; set; }
+
+    /// <summary>Identifier of the place in the route provider.</summary>
+    public string? PlaceId { get; set; }
+
     public bool IsActive { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }

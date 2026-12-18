@@ -22,6 +22,20 @@ public sealed record PriceReference(decimal Price, PriceReferenceOrigin Origin, 
 /// <summary>Public read of the reference price of a fuel at a station on a date, used by the fuel load controls.</summary>
 public class PriceLookup(AppDbContext db)
 {
+    /// <summary>Zone reference of the state with that name on the latest cutoff on or before <paramref name="date"/>.</summary>
+    public async Task<decimal?> GetZonePriceAsync(
+        string stateName,
+        Guid fuelTypeId,
+        DateOnly date,
+        CancellationToken cancellationToken) =>
+        await (
+            from price in db.Set<ReferencePrice>().AsNoTracking()
+            join state in db.States.AsNoTracking() on price.StateId equals state.Id
+            where state.Name == stateName && price.FuelTypeId == fuelTypeId && price.CutoffDate <= date
+            orderby price.CutoffDate descending
+            select (decimal?)price.Price)
+            .FirstOrDefaultAsync(cancellationToken);
+
     /// <summary>
     /// The latest CNE price of the station published on or before <paramref name="date"/>; when the
     /// station has none, the zone (state) reference of the latest cutoff on or before that date.

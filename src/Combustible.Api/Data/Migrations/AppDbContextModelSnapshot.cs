@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218044308_AddFuelLoadVehicleCorrection";
+    public override string LastMigrationId => "20261218211258_AddRoutePlanningAndTrips";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CompanyId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<bool>("AllowTollRoads")
+                    .HasColumnType("bit");
+
                 b.Property<string>("AmountCapMode")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -87,6 +90,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("DefaultKmPerDay")
                     .HasPrecision(8, 2)
                     .HasColumnType("decimal(8,2)");
+
+                b.Property<decimal>("DeviationMarginPercent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<decimal?>("FixedPricePerLiter")
+                    .HasPrecision(6, 2)
+                    .HasColumnType("decimal(6,2)");
 
                 b.Property<string>("GpsMode")
                     .IsRequired()
@@ -144,6 +155,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_ClientSettings_DefaultDistanceKm", "[DefaultDistanceKm] > 0");
 
                         t.HasCheckConstraint("CK_ClientSettings_DefaultKmPerDay", "[DefaultKmPerDay] > 0");
+
+                        t.HasCheckConstraint("CK_ClientSettings_DeviationMarginPercent", "[DeviationMarginPercent] >= 0 AND [DeviationMarginPercent] <= 100");
+
+                        t.HasCheckConstraint("CK_ClientSettings_FixedPricePerLiter", "[FixedPricePerLiter] IS NULL OR [FixedPricePerLiter] > 0");
 
                         t.HasCheckConstraint("CK_ClientSettings_PerformanceTolerancePercent", "[PerformanceTolerancePercent] >= 0 AND [PerformanceTolerancePercent] <= 100");
 
@@ -243,6 +258,79 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Assignments.Assignment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("DriverId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Explanation")
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
+
+                b.Property<decimal?>("MarginPercent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<int?>("OdometerEnd")
+                    .HasColumnType("int");
+
+                b.Property<int?>("OdometerStart")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("PlannedKm")
+                    .HasPrecision(8, 2)
+                    .HasColumnType("decimal(8,2)");
+
+                b.Property<Guid>("RouteId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("VehicleId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DriverId");
+
+                b.HasIndex("RouteId");
+
+                b.HasIndex("VehicleId");
+
+                b.HasIndex("CompanyId", "Date", "DriverId")
+                    .IsUnique();
+
+                b.HasIndex("CompanyId", "Date", "VehicleId")
+                    .IsUnique();
+
+                b.ToTable("Assignments", t =>
+                    {
+                        t.HasCheckConstraint("CK_Assignments_Odometer", "[OdometerEnd] IS NULL OR ([OdometerStart] IS NOT NULL AND [OdometerEnd] >= [OdometerStart])");
+                    });
+            });
+
         modelBuilder.Entity("Combustible.Api.Modules.Fleet.Drivers.Driver", b =>
             {
                 b.Property<Guid>("Id")
@@ -324,6 +412,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("bit");
 
+                b.Property<decimal?>("Latitude")
+                    .HasPrecision(9, 6)
+                    .HasColumnType("decimal(9,6)");
+
+                b.Property<decimal?>("Longitude")
+                    .HasPrecision(9, 6)
+                    .HasColumnType("decimal(9,6)");
+
                 b.Property<string>("Municipality")
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
@@ -332,6 +428,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(150)
                     .HasColumnType("nvarchar(150)");
+
+                b.Property<string>("PlaceId")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
 
                 b.Property<string>("State")
                     .HasMaxLength(100)
@@ -360,6 +460,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<bool>("AvoidedTolls")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("CalculatedAt")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<Guid>("CompanyId")
                     .HasColumnType("uniqueidentifier");
 
@@ -378,6 +484,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(8, 2)
                     .HasColumnType("decimal(8,2)");
 
+                b.Property<string>("DistanceSource")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
                 b.Property<int?>("EstimatedMinutes")
                     .HasColumnType("int");
 
@@ -391,6 +502,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("OriginId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal?>("TollAmount")
+                    .HasPrecision(10, 2)
+                    .HasColumnType("decimal(10,2)");
 
                 b.Property<DateTimeOffset?>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
@@ -418,6 +533,84 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_Routes_Name", "LEN([Name]) > 0");
                     });
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Routes.RouteLeg", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("DistanceKm")
+                    .HasPrecision(8, 2)
+                    .HasColumnType("decimal(8,2)");
+
+                b.Property<Guid>("FromLocationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Minutes")
+                    .HasColumnType("int");
+
+                b.Property<int>("Order")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("RouteId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ToLocationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal?>("TollAmount")
+                    .HasPrecision(10, 2)
+                    .HasColumnType("decimal(10,2)");
+
+                b.Property<string>("TollSource")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FromLocationId");
+
+                b.HasIndex("ToLocationId");
+
+                b.HasIndex("RouteId", "Order")
+                    .IsUnique();
+
+                b.ToTable("RouteLegs");
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Routes.RouteStop", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CompanyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("LocationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Order")
+                    .HasColumnType("int");
+
+                b.Property<bool>("Overnight")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("RouteId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("LocationId");
+
+                b.HasIndex("RouteId", "Order")
+                    .IsUnique();
+
+                b.ToTable("RouteStops");
             });
 
         modelBuilder.Entity("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", b =>
@@ -1515,6 +1708,33 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Assignments.Assignment", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Drivers.Driver", null)
+                    .WithMany()
+                    .HasForeignKey("DriverId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Routes.FleetRoute", null)
+                    .WithMany()
+                    .HasForeignKey("RouteId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Vehicles.Vehicle", null)
+                    .WithMany()
+                    .HasForeignKey("VehicleId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Combustible.Api.Modules.Fleet.Drivers.Driver", b =>
             {
                 b.HasOne("Combustible.Api.Modules.ClientsAndAccess.Clients.Client", null)
@@ -1556,6 +1776,42 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("OriginId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Routes.RouteLeg", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.Fleet.Locations.Location", null)
+                    .WithMany()
+                    .HasForeignKey("FromLocationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Routes.FleetRoute", null)
+                    .WithMany()
+                    .HasForeignKey("RouteId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Locations.Location", null)
+                    .WithMany()
+                    .HasForeignKey("ToLocationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Combustible.Api.Modules.Fleet.Routes.RouteStop", b =>
+            {
+                b.HasOne("Combustible.Api.Modules.Fleet.Locations.Location", null)
+                    .WithMany()
+                    .HasForeignKey("LocationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Combustible.Api.Modules.Fleet.Routes.FleetRoute", null)
+                    .WithMany()
+                    .HasForeignKey("RouteId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

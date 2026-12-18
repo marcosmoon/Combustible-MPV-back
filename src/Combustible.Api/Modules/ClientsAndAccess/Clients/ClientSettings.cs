@@ -33,6 +33,15 @@ public class ClientSettings
     /// <summary>Largest difference (percent of the load amount) between the ticket amount and the load amount.</summary>
     public decimal TicketAmountTolerancePercent { get; set; }
 
+    /// <summary>Whether calculated routes may use toll roads.</summary>
+    public bool AllowTollRoads { get; set; }
+
+    /// <summary>Price per liter for route estimates; null uses the zone reference price.</summary>
+    public decimal? FixedPricePerLiter { get; set; }
+
+    /// <summary>Difference (percent) between real and planned km of a trip before an explanation is required.</summary>
+    public decimal DeviationMarginPercent { get; set; }
+
     public ControlMode IdentityMode { get; set; }
 
     public ControlMode AmountCapMode { get; set; }
@@ -93,6 +102,12 @@ public static class ClientSettingsDefaults
     public const int MaxTicketDeadlineDays = 90;
 
     public const decimal TicketAmountTolerancePercent = 1m;
+
+    public const bool AllowTollRoads = true;
+
+    public const decimal DeviationMarginPercent = 10m;
+
+    public const decimal MaxFixedPricePerLiter = 999.99m;
 
     public const ControlMode IdentityMode = ControlMode.Blocking;
 

@@ -14,7 +14,7 @@ namespace Combustible.Api.IntegrationTests.Modules.Fleet.Routes;
 [Collection(IntegrationCollection.Name)]
 public class RoutesTests(ApiFactory factory) : IAsyncLifetime
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     private HttpClient superadmin = null!;
     private ClientResponse companyA = null!;
