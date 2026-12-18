@@ -75,6 +75,22 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
         return ToActionResult(await attachTicketService.AttachAsync(id, request, cancellationToken));
     }
 
+    /// <summary>Moves a load to another vehicle and re-evaluates the controls of both vehicles.</summary>
+    [HttpPut("{id:guid}/vehicle")]
+    public async Task<ActionResult<FuelLoadResponse>> CorrectVehicle(
+        Guid id,
+        CorrectVehicleRequest request,
+        CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.CorrectVehicleAsync(id, request, cancellationToken));
+    }
+
     /// <summary>Runs the capture and its controls without saving anything.</summary>
     [HttpPost("preview")]
     public Task<ActionResult<FuelLoadResponse>> Preview(
