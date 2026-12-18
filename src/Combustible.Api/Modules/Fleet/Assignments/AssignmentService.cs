@@ -50,6 +50,7 @@ public class AssignmentService(
 {
     public const string DriverTakenMessage = "El conductor ya tiene una asignación ese día.";
     public const string VehicleTakenMessage = "El vehículo ya está asignado a otro conductor ese día.";
+    public const string ClosedTripMessage = "El viaje ya está cerrado; quita el odómetro de regreso para cambiarlo.";
 
     private const int MaxPageSize = 100;
     private const int MaxExplanationLength = 250;
@@ -123,6 +124,14 @@ public class AssignmentService(
             return NotFound(id);
         }
 
+        // Changing a closed trip would rewrite its deviation.
+        if (assignment.OdometerEnd is not null
+            && (request.Date != assignment.Date || request.DriverId != assignment.DriverId
+                || request.VehicleId != assignment.VehicleId || request.RouteId != assignment.RouteId))
+        {
+            return Outcome<AssignmentResponse>.Invalid(new Dictionary<string, string[]> { ["date"] = [ClosedTripMessage] });
+        }
+
         var (errors, plannedKm) = await ValidateAsync(request, assignment, cancellationToken);
         if (errors.Count > 0)
         {
@@ -132,6 +141,12 @@ public class AssignmentService(
         if (assignment.RouteId != request.RouteId!.Value)
         {
             assignment.PlannedKm = plannedKm;
+        }
+
+        // The departure reading belongs to the previous vehicle.
+        if (assignment.VehicleId != request.VehicleId!.Value)
+        {
+            assignment.OdometerStart = null;
         }
 
         assignment.Date = request.Date!.Value;

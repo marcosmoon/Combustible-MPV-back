@@ -156,6 +156,37 @@ public class RoutePlanningTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Save_AfterCorrectingALocation_RecalculatesAndKeepsTheManualTolls()
+    {
+        factory.RouteProvider.LegToll = null;
+        var created = await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Post, "/api/routes", "Puebla", [120m, 80m]));
+        (await SendAsync(HttpMethod.Put, $"/api/locations/{puebla}", companyA, new { name = "Puebla", latitude = 19.1m, longitude = -98.3m }))
+            .EnsureSuccessStatusCode();
+        factory.RouteProvider.LegKm = 210m;
+
+        var updated = await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Put, $"/api/routes/{created.Id}", "Puebla"));
+
+        Assert.Equal(2, factory.RouteProvider.ComputeCalls);
+        Assert.Equal((420m, 200m), (updated.DistanceKm, updated.TollAmount));
+    }
+
+    [Fact]
+    public async Task Assignment_ClosedTrip_CannotChangeUntilItIsReopened()
+    {
+        var trip = await CreateAssignmentAsync();
+        var url = $"/api/assignments/{trip.Id}";
+        await SendAsync(HttpMethod.Put, $"{url}/odometer", companyA, new { odometerStart = 0, odometerEnd = 410 });
+        var moved = new { date = "2026-12-22", driverId = trip.DriverId, vehicleId = trip.VehicleId, routeId = trip.RouteId };
+
+        var rejected = await SendAsync(HttpMethod.Put, url, companyA, moved);
+        await SendAsync(HttpMethod.Put, $"{url}/odometer", companyA, new { odometerStart = 0 });
+        var accepted = await SendAsync(HttpMethod.Put, url, companyA, moved);
+
+        Assert.Equal(AssignmentService.ClosedTripMessage, Assert.Single((await ErrorsAsync(rejected))["date"]));
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Fact]
     public async Task Save_WhenTheProviderFails_SavesNothing_ButAManualDistanceWorks()
     {
         factory.RouteProvider.Unavailable = true;

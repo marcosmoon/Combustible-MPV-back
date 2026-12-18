@@ -217,8 +217,8 @@ public class RouteService(AppDbContext db, ICurrentUser currentUser, TimeProvide
     }
 
     /// <summary>
-    /// Calls the provider when asked to. A saved calculation is reused when the places and the toll
-    /// setting did not change, so frequent routes are not recalculated.
+    /// Calls the provider when asked to. A saved calculation is reused when the places (and their data)
+    /// and the toll setting did not change, so frequent routes are not recalculated.
     /// </summary>
     private async Task<IReadOnlyList<CalculatedLeg>?> CalculateAsync(
         RouteData data,
@@ -238,6 +238,8 @@ public class RouteService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             && route.DistanceSource == RouteDataSource.Provider
             && route.AvoidedTolls == avoidTolls
             && legs.Count == path.Count - 1
+            // An edited location may have new coordinates.
+            && path.All(l => l.UpdatedAt is null || l.UpdatedAt <= route.CalculatedAt)
             && legs.Select((leg, i) => leg.FromLocationId == path[i].Id && leg.ToLocationId == path[i + 1].Id).All(same => same))
         {
             return legs.Select(l => new CalculatedLeg(l.DistanceKm, l.Minutes, l.TollAmount, l.TollSource)).ToList();
@@ -253,8 +255,19 @@ public class RouteService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             errors.Add("calculate", GoogleRouteProvider.NoRouteMessage);
         }
 
-        return calculated;
+        return previous is var (_, saved) && calculated is not null ? KeepManualTolls(calculated, saved, path) : calculated;
     }
+
+    /// <summary>A recalculation must not lose the tolls typed for legs whose amount is still unknown.</summary>
+    private static List<CalculatedLeg> KeepManualTolls(
+        IReadOnlyList<CalculatedLeg> calculated,
+        List<RouteLeg> saved,
+        IReadOnlyList<Location> path) =>
+        calculated.Select((leg, i) =>
+            leg.TollAmount is null && saved.FirstOrDefault(s => s.TollSource == RouteDataSource.Manual
+                && s.FromLocationId == path[i].Id && s.ToLocationId == path[i + 1].Id) is { } manual
+                ? leg with { TollAmount = manual.TollAmount, TollSource = RouteDataSource.Manual }
+                : leg).ToList();
 
     /// <summary>Stores stops and legs and derives the route totals from them.</summary>
     private void AddPath(
