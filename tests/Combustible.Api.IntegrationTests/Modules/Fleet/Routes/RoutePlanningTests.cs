@@ -16,6 +16,8 @@ using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 using Combustible.Api.Modules.VehicleReference.VehicleModels;
 
+using Microsoft.AspNetCore.Hosting;
+
 namespace Combustible.Api.IntegrationTests.Modules.Fleet.Routes;
 
 [Collection(IntegrationCollection.Name)]
@@ -153,6 +155,19 @@ public class RoutePlanningTests(ApiFactory factory) : IAsyncLifetime
 
         Assert.Equal(200m, route.TollAmount);
         Assert.All(route.Legs, leg => Assert.Equal(RouteDataSource.Manual, leg.TollSource));
+    }
+
+    [Fact]
+    public async Task Search_OverTheLimit_Returns429()
+    {
+        using var limited = factory.WithWebHostBuilder(b => b.UseSetting(RouteProviderRateLimit.PermitsSetting, "1"));
+        var client = limited.CreateClient();
+        client.DefaultRequestHeaders.Add(CurrentCompany.HeaderName, companyA.ToString());
+
+        var first = await client.GetAsync("/api/locations/search?query=Puebla");
+        var second = await client.GetAsync("/api/locations/search?query=Puebla");
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.TooManyRequests), (first.StatusCode, second.StatusCode));
     }
 
     [Fact]

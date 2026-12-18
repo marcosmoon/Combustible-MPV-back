@@ -5,6 +5,7 @@ using Combustible.Api.Modules.Fleet.RouteProvider;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Combustible.Api.Modules.Fleet.Locations;
 
@@ -32,7 +33,16 @@ public class LocationsController(CurrentCompany currentCompany, LocationService 
     }
 
     /// <summary>Address candidates from the route provider, to set the coordinates of a location.</summary>
+    /// <summary>State names of the official catalog, as used to find the zone fuel price.</summary>
+    [HttpGet("states")]
+    public async Task<ActionResult<IReadOnlyList<string>>> States(CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        return problem ?? (ActionResult<IReadOnlyList<string>>)Ok(await service.ListStatesAsync(cancellationToken));
+    }
+
     [HttpGet("search")]
+    [EnableRateLimiting(RouteProviderRateLimit.Policy)]
     public async Task<ActionResult<IReadOnlyList<PlaceCandidate>>> Search(string? query, CancellationToken cancellationToken)
     {
         var (_, problem) = await ResolveCompanyAsync(cancellationToken);

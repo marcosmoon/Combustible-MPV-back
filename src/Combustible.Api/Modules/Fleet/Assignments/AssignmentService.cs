@@ -280,7 +280,10 @@ public class AssignmentService(
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
         {
-            return Outcome<AssignmentResponse>.Invalid(new Dictionary<string, string[]> { ["date"] = [DriverTakenMessage] });
+            var (field, message) = ex.InnerException.Message.Contains("_VehicleId", StringComparison.Ordinal)
+                ? ("vehicleId", VehicleTakenMessage)
+                : ("driverId", DriverTakenMessage);
+            return Outcome<AssignmentResponse>.Invalid(new Dictionary<string, string[]> { [field] = [message] });
         }
 
         var row = await Rows(db.Set<Assignment>().AsNoTracking().Where(a => a.Id == id)).SingleAsync(cancellationToken);

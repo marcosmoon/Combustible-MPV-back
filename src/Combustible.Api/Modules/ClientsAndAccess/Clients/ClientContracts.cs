@@ -29,6 +29,7 @@ public record ClientSettingsResponse(
     decimal? FixedPricePerLiter,
     decimal DeviationMarginPercent);
 
+/// <remarks><c>FixedPricePerLiter</c> is replaced on every update: null goes back to the zone price.</remarks>
 public record UpdateClientSettingsRequest(
     decimal? PerformanceTolerancePercent,
     decimal? PriceTolerancePercent,

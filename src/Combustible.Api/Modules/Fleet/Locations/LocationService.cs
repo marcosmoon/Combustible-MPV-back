@@ -21,6 +21,9 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
+    public async Task<IReadOnlyList<string>> ListStatesAsync(CancellationToken cancellationToken) =>
+        await db.States.AsNoTracking().OrderBy(s => s.Name).Select(s => s.Name).ToListAsync(cancellationToken);
+
     public async Task<PagedResponse<LocationResponse>> ListAsync(
         string? search,
         bool activeOnly,

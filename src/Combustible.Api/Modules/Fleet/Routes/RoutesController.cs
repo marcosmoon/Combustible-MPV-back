@@ -1,9 +1,11 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
+using Combustible.Api.Modules.Fleet.RouteProvider;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Combustible.Api.Modules.Fleet.Routes;
 
@@ -31,6 +33,7 @@ public class RoutesController(CurrentCompany currentCompany, RouteService servic
 
     /// <summary>Calculates legs, tolls and fuel estimate without saving.</summary>
     [HttpPost("preview")]
+    [EnableRateLimiting(RouteProviderRateLimit.Policy)]
     public async Task<ActionResult<RoutePreviewResponse>> Preview(RoutePreviewRequest request, CancellationToken cancellationToken)
     {
         var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);

@@ -28,7 +28,12 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
             new { textQuery = query, languageCode = "es", regionCode = "MX" },
             cancellationToken);
 
-        if (!document.RootElement.TryGetProperty("places", out var places))
+        return Parse(() => ToPlaces(document.RootElement, query));
+    }
+
+    private static IReadOnlyList<PlaceCandidate> ToPlaces(JsonElement root, string query)
+    {
+        if (!root.TryGetProperty("places", out var places))
         {
             return [];
         }
@@ -63,13 +68,18 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
             },
             cancellationToken);
 
-        if (!document.RootElement.TryGetProperty("routes", out var routes) || routes.GetArrayLength() == 0)
+        return Parse(() => ToLegs(document.RootElement, points.Count - 1));
+    }
+
+    private static IReadOnlyList<ProviderLeg> ToLegs(JsonElement root, int expected)
+    {
+        if (!root.TryGetProperty("routes", out var routes) || routes.GetArrayLength() == 0)
         {
             throw new RouteProviderException(NoRouteMessage);
         }
 
         var legs = routes[0].GetProperty("legs").EnumerateArray().Select(ToLeg).ToList();
-        return legs.Count == points.Count - 1 ? legs : throw new RouteProviderException(NoRouteMessage);
+        return legs.Count == expected ? legs : throw new RouteProviderException(NoRouteMessage);
     }
 
     private static object Waypoint(GeoPoint point) =>
@@ -108,6 +118,19 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
         }
 
         return null;
+    }
+
+    private T Parse<T>(Func<T> parse)
+    {
+        try
+        {
+            return parse();
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            logger.LogWarning(ex, "Unexpected route provider response.");
+            throw new RouteProviderException(UnavailableMessage, ex);
+        }
     }
 
     private async Task<JsonDocument> PostAsync(string url, string fieldMask, object body, CancellationToken cancellationToken)
