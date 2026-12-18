@@ -1,11 +1,14 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.VehicleReference.FuelTypes.ListFuelTypes;
 
 [ApiController]
+[Authorize(Policy = Policies.CompanyScoped)]
 [Route("api/fuel-types")]
 public class FuelTypesController(AppDbContext db) : ControllerBase
 {

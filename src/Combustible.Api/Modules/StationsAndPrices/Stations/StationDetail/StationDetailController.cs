@@ -1,11 +1,14 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.StationsAndPrices.Stations.StationDetail;
 
 [ApiController]
+[Authorize(Policy = Policies.Superadmin)]
 [Route("api/fuel-stations/{id:guid}")]
 public class StationDetailController(AppDbContext db) : ControllerBase
 {

@@ -1,12 +1,15 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Data;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.StationsAndPrices.ReferencePrices.ListReferencePrices;
 
 [ApiController]
+[Authorize(Policy = Policies.Superadmin)]
 [Route("api/reference-prices")]
 public class ReferencePricesController(AppDbContext db) : ControllerBase
 {
