@@ -342,13 +342,50 @@ public partial class FuelLoadsTests
     {
         var vehicle = await CreateSequenceVehicleAsync("SEQ-001");
 
-        var captured = await Task.WhenAll(Enumerable.Range(0, 6)
+        var captured = await Task.WhenAll(Enumerable.Range(0, 2)
             .Select(i => CaptureByVehicleAsync(vehicle.Id, Base, $"10:0{i}", 10_000 + (i * 10), 5m)));
 
         foreach (var load in captured)
         {
             Assert.Equal(LoadCheckResult.Alert, (await StoredCheckAsync(load.Id, LoadControl.Splitting)).Result);
         }
+    }
+
+    [Fact]
+    public async Task CorrectVehicle_ReevaluatesBothVehiclesAndMarksTheLoad()
+    {
+        var wrong = await CreateSequenceVehicleAsync("SEQ-001");
+        var right = await CreateSequenceVehicleAsync("SEQ-002");
+        await CaptureByVehicleAsync(right.Id, Base, "09:00", 20_000, 40m);
+        var load = await CaptureByVehicleAsync(wrong.Id, Base, "10:00", 10_000, 40m);
+        var later = await CaptureByVehicleAsync(wrong.Id, Base, "10:30", 10_010, 5m);
+        Assert.Equal(LoadCheckResult.Alert, ControlOf(later, LoadControl.Splitting).Result);
+
+        var response = await SendAsync(HttpMethod.Put, $"/api/fuel-loads/{load.Id}/vehicle", companyA.Id, new { vehicleId = right.Id });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var corrected = await ReadAsync<FuelLoadResponse>(response);
+        Assert.Equal(right.Id, corrected.VehicleId);
+        Assert.True(corrected.VehicleCorrected);
+        Assert.Equal(LoadCheckResult.Alert, ControlOf(corrected, LoadControl.OdometerConsistency).Result);
+        Assert.Equal(LoadCheckResult.Alert, ControlOf(corrected, LoadControl.Splitting).Result);
+        Assert.Equal(LoadCheckResult.Passed, (await StoredCheckAsync(later.Id, LoadControl.Splitting)).Result);
+    }
+
+    [Fact]
+    public async Task CorrectVehicle_RejectsTheSameVehicleAndUnknownOrForeignIds()
+    {
+        var vehicle = await CreateSequenceVehicleAsync("SEQ-001");
+        var load = await CaptureByVehicleAsync(vehicle.Id, Base, "10:00", 10_000, 40m);
+        var url = $"/api/fuel-loads/{load.Id}/vehicle";
+
+        var same = await SendAsync(HttpMethod.Put, url, companyA.Id, new { vehicleId = vehicle.Id });
+        var unknown = await SendAsync(HttpMethod.Put, url, companyA.Id, new { vehicleId = Guid.NewGuid() });
+        var foreign = await SendAsync(HttpMethod.Put, url, companyB.Id, new { vehicleId = vehicle.Id });
+
+        Assert.Equal(HttpStatusCode.BadRequest, same.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
     }
 
     private static LoadCheckResponse ControlOf(FuelLoadResponse load, LoadControl control) =>

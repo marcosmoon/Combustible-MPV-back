@@ -21,6 +21,9 @@ public record CaptureFuelLoadRequest(
 /// <summary>Body of <c>PUT /api/fuel-loads/{id}/ticket</c>; the amount defaults to the load amount.</summary>
 public record AttachTicketRequest(string? TicketUuid, decimal? TicketAmount);
 
+/// <summary>Body of <c>PUT /api/fuel-loads/{id}/vehicle</c>.</summary>
+public record CorrectVehicleRequest(Guid? VehicleId);
+
 public record FuelLoadResponse(
     Guid Id,
     string? CardNumber,
@@ -48,4 +51,5 @@ public record FuelLoadResponse(
     LoadCheckResult Evaluation,
     decimal? AmountCap,
     int AlertCount,
-    IReadOnlyList<LoadCheckResponse> Checks);
+    IReadOnlyList<LoadCheckResponse> Checks,
+    bool VehicleCorrected);

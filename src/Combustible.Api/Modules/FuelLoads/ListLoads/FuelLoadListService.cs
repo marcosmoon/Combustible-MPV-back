@@ -110,7 +110,8 @@ public class FuelLoadListService(AppDbContext db)
         LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
         LoadCheckRules.AmountCapOf(checks),
         checks.Count(c => c.Result == LoadCheckResult.Alert),
-        LoadCheckRules.ToResponses(checks));
+        LoadCheckRules.ToResponses(checks),
+        row.Load.VehicleCorrected);
 
     private IQueryable<Row> Rows() =>
         from l in db.Set<FuelLoad>().AsNoTracking()

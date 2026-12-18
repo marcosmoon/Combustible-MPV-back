@@ -25,6 +25,7 @@ public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
 
         builder.Property(l => l.Id).ValueGeneratedNever();
         builder.Property(l => l.CardNumber).HasMaxLength(50);
+        builder.Property(l => l.VehicleCorrectedBy).HasMaxLength(100);
         builder.Property(l => l.Amount).HasPrecision(12, 2);
         builder.Property(l => l.PricePerLiter).HasPrecision(9, 3);
         builder.Property(l => l.Liters).HasPrecision(9, 2);

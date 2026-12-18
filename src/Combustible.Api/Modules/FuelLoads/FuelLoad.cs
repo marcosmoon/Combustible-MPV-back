@@ -17,10 +17,20 @@ public class FuelLoad
     public string? CardNumber { get; init; }
 
     /// <summary>The driver who owned the card at capture time; <c>null</c> when no driver was resolved.</summary>
-    public Guid? DriverId { get; init; }
+    public Guid? DriverId { get; set; }
 
     /// <summary>The driver's usual vehicle at capture time; <c>null</c> when no vehicle was resolved.</summary>
-    public Guid? VehicleId { get; init; }
+    public Guid? VehicleId { get; set; }
+
+    /// <summary>The vehicle the load was captured with, kept from the first correction on.</summary>
+    public Guid? OriginalVehicleId { get; set; }
+
+    public DateTimeOffset? VehicleCorrectedAt { get; set; }
+
+    public string? VehicleCorrectedBy { get; set; }
+
+    /// <summary>The load is on a vehicle other than the one it was captured with.</summary>
+    public bool VehicleCorrected => VehicleCorrectedAt is not null && VehicleId != OriginalVehicleId;
 
     public Guid FuelStationId { get; init; }
 

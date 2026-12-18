@@ -8,6 +8,7 @@ using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.FuelLoads.ExpectedConsumption;
+using Combustible.Api.Modules.FuelLoads.ListLoads;
 using Combustible.Api.Modules.FuelLoads.SequenceControls;
 using Combustible.Api.Modules.FuelLoads.TicketControls;
 using Combustible.Api.Modules.StationsAndPrices.Lookup;
@@ -26,6 +27,7 @@ public class FuelLoadService(
     ExpectedConsumptionEvaluator expectedConsumption,
     VehicleSequenceEvaluator vehicleSequence,
     TicketControlsEvaluator ticketControls,
+    FuelLoadListService loadList,
     ICurrentUser currentUser,
     TimeProvider timeProvider)
 {
@@ -134,53 +136,8 @@ public class FuelLoadService(
         };
         db.Add(load);
 
-        // The effective tank (catalog or adjusted) is read through Fleet's public service and saved as
-        // values on the check, so changing the tank later never rewrites earlier loads.
-        var specs = load.VehicleId is { } vehicleId
-            ? await vehicleSpecs.GetAsync(vehicleId, cancellationToken)
-            : null;
-        var reference = specs is null
-            ? null
-            : await priceLookup.GetReferenceAsync(load.FuelStationId, specs.FuelTypeId, load.LoadDate, cancellationToken);
         var settings = await companySettings.GetAsync(companyId, cancellationToken);
-        var previousLoadDate = load.VehicleId is { } previousVehicleId
-            ? await vehicleSequence.PreviousLoadDateAsync(
-                previousVehicleId,
-                new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id),
-                cancellationToken)
-            : null;
-        var otherTicketLoads = load.TicketUuid is null
-            ? 0
-            : await ticketControls.CountOtherLoadsAsync(load.TicketUuid, load.Id, cancellationToken);
-        var input = new ControlInput(
-            load.DriverId,
-            load.VehicleId,
-            load.Liters,
-            specs?.TankLiters,
-            specs is null ? null : OriginOf(specs.TankSource),
-            load.PricePerLiter,
-            reference?.Price,
-            reference is null ? null : OriginOf(reference.Origin),
-            settings.PriceTolerancePercent,
-            LoadDate: load.LoadDate,
-            PreviousLoadDate: previousLoadDate,
-            KmPerDay: specs?.KmPerDay,
-            KmPerDayOrigin: specs is null ? null : OriginOf(specs.KmPerDaySource),
-            KmPerLiter: specs?.CombinedKmPerLiter,
-            KmPerLiterOrigin: specs is null ? null : OriginOf(specs.PerformanceSource),
-            FaceMatch: load.FaceMatch,
-            GpsOnStation: load.GpsOnStation,
-            OdometerPhoto: load.OdometerPhoto,
-            Amount: load.Amount,
-            RouteKm: load.RouteKm,
-            CapMarginPercent: settings.CapMarginPercent,
-            DefaultDistanceKm: settings.DefaultDistanceKm,
-            TicketUuid: load.TicketUuid,
-            TicketAmount: load.TicketAmount,
-            OtherTicketLoads: otherTicketLoads,
-            TicketAmountTolerancePercent: settings.TicketAmountTolerancePercent,
-            TicketDeadlineDays: settings.TicketDeadlineDays,
-            Today: MexicoTime.Today(timeProvider));
+        var input = await BuildInputAsync(load, settings, cancellationToken);
 
         // Pre-authorization first: a blocking alert leaves the load unauthorized and it is not reconciled.
         var preOutcomes = LoadCheckRules.PreAuthorizationControls.ToDictionary(control => control, control => FuelControls.Check(control, input));
@@ -235,6 +192,174 @@ public class FuelLoadService(
         return Outcome<FuelLoadResponse>.Ok(response);
     }
 
+    /// <summary>
+    /// Moves a load to another vehicle: its checks are evaluated as if it had been captured with that vehicle (with the
+    /// current settings), and the loads that depend on it are re-evaluated on both vehicles. The pre-authorization checks
+    /// of other loads are not touched.
+    /// </summary>
+    public async Task<Outcome<FuelLoadResponse>> CorrectVehicleAsync(
+        Guid loadId,
+        CorrectVehicleRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.VehicleId is not { } newVehicleId)
+        {
+            return InvalidVehicle("El vehículo es obligatorio.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // The company query filter hides the loads of other companies, so they are a 404.
+        var load = await db.Set<FuelLoad>().SingleOrDefaultAsync(l => l.Id == loadId, cancellationToken);
+        if (load is null)
+        {
+            return Outcome<FuelLoadResponse>.NotFound($"No existe la carga '{loadId}'.");
+        }
+
+        if (!await CompanyLoadLock.TryAcquireAsync(db, load.CompanyId, cancellationToken))
+        {
+            return Outcome<FuelLoadResponse>.Conflict(CompanyLoadLock.BusyMessage);
+        }
+
+        await db.Entry(load).ReloadAsync(cancellationToken);
+        var resolution = await driverLookup.ResolveByVehicleAsync(newVehicleId, cancellationToken);
+        if (resolution.Status == DriverResolutionStatus.VehicleNotFound)
+        {
+            return Outcome<FuelLoadResponse>.NotFound("El vehículo no existe.");
+        }
+
+        if (resolution.Status == DriverResolutionStatus.VehicleInactive)
+        {
+            return InvalidVehicle("El vehículo está dado de baja.");
+        }
+
+        var oldVehicleId = load.VehicleId;
+        if (oldVehicleId == newVehicleId)
+        {
+            return InvalidVehicle("La carga ya es de ese vehículo.");
+        }
+
+        if (load.VehicleCorrectedAt is null)
+        {
+            load.OriginalVehicleId = oldVehicleId;
+        }
+
+        load.VehicleId = newVehicleId;
+        load.VehicleCorrectedAt = timeProvider.GetUtcNow();
+        load.VehicleCorrectedBy = currentUser.Name;
+
+        // A card identifies its driver whatever the vehicle; a load captured by vehicle takes the driver of the new one.
+        if (load.CardNumber is null)
+        {
+            load.DriverId = resolution.DriverId;
+        }
+
+        var settings = await companySettings.GetAsync(load.CompanyId, cancellationToken);
+        var input = await BuildInputAsync(load, settings, cancellationToken);
+        var preOutcomes = LoadCheckRules.PreAuthorizationControls.ToDictionary(control => control, control => FuelControls.Check(control, input));
+        load.Authorization = LoadCheckRules.Authorize(preOutcomes, settings);
+        var authorized = load.Authorization == LoadAuthorization.Authorized;
+
+        var outcomes = new Dictionary<LoadControl, ControlOutcome>(preOutcomes);
+        foreach (var control in LoadCheckRules.ReconciliationControls)
+        {
+            if (!authorized)
+            {
+                outcomes[control] = ControlOutcome.NotEvaluated(LoadCheckRules.UnauthorizedReason);
+            }
+            else if (control is LoadControl.TankCapacity or LoadControl.FuelPrice || LoadCheckRules.TicketControls.Contains(control))
+            {
+                outcomes[control] = FuelControls.Check(control, input);
+            }
+        }
+
+        var existing = await db.Set<LoadCheck>()
+            .Where(c => c.FuelLoadId == load.Id)
+            .ToDictionaryAsync(c => c.Control, cancellationToken);
+        foreach (var (control, outcome) in outcomes)
+        {
+            if (existing.TryGetValue(control, out var check))
+            {
+                check.Apply(outcome);
+            }
+            else
+            {
+                db.Add(NewCheck(load, control, outcome));
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        if (load.TicketUuid is not null)
+        {
+            await ticketControls.ReevaluateDuplicatesAsync(load.TicketUuid, cancellationToken);
+        }
+
+        var position = new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id);
+        foreach (var vehicleId in new[] { oldVehicleId, newVehicleId }.OfType<Guid>())
+        {
+            await expectedConsumption.ReevaluateAroundAsync(vehicleId, load.LoadDate, cancellationToken);
+            await vehicleSequence.ReevaluateAroundAsync(vehicleId, position, cancellationToken);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        return Outcome<FuelLoadResponse>.Ok((await loadList.GetAsync(loadId, cancellationToken))!);
+    }
+
+    private static Outcome<FuelLoadResponse> InvalidVehicle(string message) =>
+        Outcome<FuelLoadResponse>.Invalid(new Dictionary<string, string[]> { ["vehicleId"] = [message] });
+
+    private async Task<ControlInput> BuildInputAsync(FuelLoad load, CompanySettings settings, CancellationToken cancellationToken)
+    {
+        // The effective tank (catalog or adjusted) is read through Fleet's public service and saved as
+        // values on the check, so changing the tank later never rewrites earlier loads.
+        var specs = load.VehicleId is { } vehicleId
+            ? await vehicleSpecs.GetAsync(vehicleId, cancellationToken)
+            : null;
+        var reference = specs is null
+            ? null
+            : await priceLookup.GetReferenceAsync(load.FuelStationId, specs.FuelTypeId, load.LoadDate, cancellationToken);
+        var previousLoadDate = load.VehicleId is { } previousVehicleId
+            ? await vehicleSequence.PreviousLoadDateAsync(
+                previousVehicleId,
+                new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id),
+                cancellationToken)
+            : null;
+        var otherTicketLoads = load.TicketUuid is null
+            ? 0
+            : await ticketControls.CountOtherLoadsAsync(load.TicketUuid, load.Id, cancellationToken);
+        return new ControlInput(
+            load.DriverId,
+            load.VehicleId,
+            load.Liters,
+            specs?.TankLiters,
+            specs is null ? null : OriginOf(specs.TankSource),
+            load.PricePerLiter,
+            reference?.Price,
+            reference is null ? null : OriginOf(reference.Origin),
+            settings.PriceTolerancePercent,
+            LoadDate: load.LoadDate,
+            PreviousLoadDate: previousLoadDate,
+            KmPerDay: specs?.KmPerDay,
+            KmPerDayOrigin: specs is null ? null : OriginOf(specs.KmPerDaySource),
+            KmPerLiter: specs?.CombinedKmPerLiter,
+            KmPerLiterOrigin: specs is null ? null : OriginOf(specs.PerformanceSource),
+            FaceMatch: load.FaceMatch,
+            GpsOnStation: load.GpsOnStation,
+            OdometerPhoto: load.OdometerPhoto,
+            Amount: load.Amount,
+            RouteKm: load.RouteKm,
+            CapMarginPercent: settings.CapMarginPercent,
+            DefaultDistanceKm: settings.DefaultDistanceKm,
+            TicketUuid: load.TicketUuid,
+            TicketAmount: load.TicketAmount,
+            OtherTicketLoads: otherTicketLoads,
+            TicketAmountTolerancePercent: settings.TicketAmountTolerancePercent,
+            TicketDeadlineDays: settings.TicketDeadlineDays,
+            Today: MexicoTime.Today(timeProvider));
+    }
+
     private static FuelLoadResponse ToResponse(
         FuelLoad load,
         string stationName,
@@ -266,7 +391,8 @@ public class FuelLoadService(
         LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
         LoadCheckRules.AmountCapOf(checks),
         checks.Count(c => c.Result == LoadCheckResult.Alert),
-        LoadCheckRules.ToResponses(checks));
+        LoadCheckRules.ToResponses(checks),
+        load.VehicleCorrected);
 
     /// <summary>Validates the body and normalizes it; returns <c>null</c> (with the errors filled in) when it is invalid.</summary>
     private ValidLoad? Validate(CaptureFuelLoadRequest request, Errors errors)
