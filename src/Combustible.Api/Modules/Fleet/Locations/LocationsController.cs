@@ -1,6 +1,7 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
+using Combustible.Api.Modules.Fleet.RouteProvider;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,7 @@ namespace Combustible.Api.Modules.Fleet.Locations;
 [ApiController]
 [Route("api/locations")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class LocationsController(CurrentCompany currentCompany, LocationService service)
+public class LocationsController(CurrentCompany currentCompany, LocationService service, IRouteProvider routeProvider)
     : CompanyScopedControllerBase(currentCompany, "sus ubicaciones")
 {
     [HttpGet]
@@ -28,6 +29,34 @@ public class LocationsController(CurrentCompany currentCompany, LocationService 
         }
 
         return Ok(await service.ListAsync(search, activeOnly, page, pageSize, cancellationToken));
+    }
+
+    /// <summary>Address candidates from the route provider, to set the coordinates of a location.</summary>
+    [HttpGet("search")]
+    public async Task<ActionResult<IReadOnlyList<PlaceCandidate>>> Search(string? query, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        if (query?.Trim() is not { Length: >= 3 and <= 200 } term)
+        {
+            return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                ["query"] = ["Escribe entre 3 y 200 caracteres."],
+            }));
+        }
+
+        try
+        {
+            return Ok(await routeProvider.SearchAsync(term, cancellationToken));
+        }
+        catch (RouteProviderException ex)
+        {
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Proveedor de rutas no disponible", detail: ex.Message);
+        }
     }
 
     [HttpGet("{id:guid}")]

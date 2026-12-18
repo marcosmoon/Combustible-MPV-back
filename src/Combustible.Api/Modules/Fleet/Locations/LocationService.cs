@@ -17,6 +17,7 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
     private const int MaxStateLength = 100;
     private const int MaxMunicipalityLength = 100;
     private const int MaxAddressLength = 250;
+    private const int MaxPlaceIdLength = 300;
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
@@ -82,6 +83,9 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
             State = data.State,
             Municipality = data.Municipality,
             Address = data.Address,
+            Latitude = data.Latitude,
+            Longitude = data.Longitude,
+            PlaceId = data.PlaceId,
             IsActive = true,
             CreatedAt = timeProvider.GetUtcNow(),
             CreatedBy = currentUser.Name,
@@ -117,6 +121,9 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
         location.State = data.State;
         location.Municipality = data.Municipality;
         location.Address = data.Address;
+        location.Latitude = data.Latitude;
+        location.Longitude = data.Longitude;
+        location.PlaceId = data.PlaceId;
         location.UpdatedAt = timeProvider.GetUtcNow();
         location.UpdatedBy = currentUser.Name;
         return await SaveAsync(location, Outcome<LocationResponse>.Ok, cancellationToken);
@@ -185,7 +192,23 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
         var municipality = ValidateOptional("municipality", "El municipio", request.Municipality, MaxMunicipalityLength, errors);
         var address = ValidateOptional("address", "La dirección", request.Address, MaxAddressLength, errors);
 
-        data = new LocationData(name, state, municipality, address);
+        var placeId = ValidateOptional("placeId", "El identificador del lugar", request.PlaceId, MaxPlaceIdLength, errors);
+        if (request.Latitude is null != request.Longitude is null)
+        {
+            errors.Add(request.Latitude is null ? "latitude" : "longitude", "Latitud y longitud van juntas.");
+        }
+
+        if (request.Latitude is < -90 or > 90)
+        {
+            errors.Add("latitude", "La latitud debe estar entre -90 y 90.");
+        }
+
+        if (request.Longitude is < -180 or > 180)
+        {
+            errors.Add("longitude", "La longitud debe estar entre -180 y 180.");
+        }
+
+        data = new LocationData(name, state, municipality, address, request.Latitude, request.Longitude, placeId);
         return errors;
     }
 
@@ -214,9 +237,19 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
         location.State,
         location.Municipality,
         location.Address,
-        location.IsActive);
+        location.IsActive,
+        location.Latitude,
+        location.Longitude,
+        location.PlaceId);
 
-    private sealed record LocationData(string Name, string? State, string? Municipality, string? Address);
+    private sealed record LocationData(
+        string Name,
+        string? State,
+        string? Municipality,
+        string? Address,
+        decimal? Latitude,
+        decimal? Longitude,
+        string? PlaceId);
 
     private sealed class Errors
     {

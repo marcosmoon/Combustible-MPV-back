@@ -35,6 +35,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public FakeCneFileSource CneSource { get; } = new();
 
+    public FakeRouteProvider RouteProvider { get; } = new();
+
     public FakeCorporateDirectory CorporateDirectory { get; } = new();
 
     public FakeIdentityProviderAdmin IdentityProvider { get; } = new();
@@ -71,6 +73,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Set<LoadCheck>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<FuelLoad>().IgnoreQueryFilters().ExecuteDeleteAsync();
+        await db.Set<Combustible.Api.Modules.Fleet.Assignments.Assignment>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Driver>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Vehicle>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Combustible.Api.Modules.VehicleReference.VehicleModels.VehicleModel>().ExecuteDeleteAsync();
@@ -92,6 +95,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Set<LoadCheck>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<FuelLoad>().IgnoreQueryFilters().ExecuteDeleteAsync();
+        await db.Set<Combustible.Api.Modules.Fleet.Assignments.Assignment>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<FleetRoute>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Location>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<CompanyUser>().ExecuteDeleteAsync();
@@ -126,6 +130,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IConueeFileSource>(Files);
             services.RemoveAll<ICneFileSource>();
             services.AddSingleton<ICneFileSource>(CneSource);
+            services.RemoveAll<Combustible.Api.Modules.Fleet.RouteProvider.IRouteProvider>();
+            services.AddSingleton<Combustible.Api.Modules.Fleet.RouteProvider.IRouteProvider>(RouteProvider);
             services.RemoveAll<ICorporateDirectory>();
             services.AddSingleton<ICorporateDirectory>(CorporateDirectory);
             services.RemoveAll<IIdentityProviderAdmin>();

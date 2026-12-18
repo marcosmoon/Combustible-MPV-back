@@ -10,7 +10,7 @@ namespace Combustible.Api.Modules.Fleet.Routes;
 [ApiController]
 [Route("api/routes")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class RoutesController(CurrentCompany currentCompany, RouteService service)
+public class RoutesController(CurrentCompany currentCompany, RouteService service, RouteEstimator estimator)
     : CompanyScopedControllerBase(currentCompany, "sus rutas")
 {
     [HttpGet]
@@ -27,6 +27,26 @@ public class RoutesController(CurrentCompany currentCompany, RouteService servic
         }
 
         return Ok(await service.ListAsync(search, page, pageSize, cancellationToken));
+    }
+
+    /// <summary>Calculates legs, tolls and fuel estimate without saving.</summary>
+    [HttpPost("preview")]
+    public async Task<ActionResult<RoutePreviewResponse>> Preview(RoutePreviewRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var outcome = await estimator.PreviewAsync(request, companyId, cancellationToken);
+        return outcome.Status == OutcomeStatus.Ok
+            ? outcome.Value!
+            : ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            });
     }
 
     [HttpGet("{id:guid}")]
@@ -51,13 +71,13 @@ public class RoutesController(CurrentCompany currentCompany, RouteService servic
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<RouteResponse>> Update(Guid id, SaveRouteRequest request, CancellationToken cancellationToken)
     {
-        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
         if (problem is not null)
         {
             return problem;
         }
 
-        return ToActionResult(await service.UpdateAsync(id, request, cancellationToken));
+        return ToActionResult(await service.UpdateAsync(id, request, companyId, cancellationToken));
     }
 
     [HttpPut("{id:guid}/status")]

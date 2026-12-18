@@ -2,6 +2,7 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.ReportPeriods;
+using Combustible.Api.Modules.Fleet.Assignments;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Locations;
 using Combustible.Api.Modules.Fleet.Routes;
@@ -66,6 +67,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
 
     public DbSet<FleetRoute> Routes => Set<FleetRoute>();
 
+    public DbSet<RouteStop> RouteStops => Set<RouteStop>();
+
+    public DbSet<RouteLeg> RouteLegs => Set<RouteLeg>();
+
+    public DbSet<Assignment> Assignments => Set<Assignment>();
+
     public DbSet<FuelLoad> FuelLoads => Set<FuelLoad>();
 
     public DbSet<LoadCheck> LoadChecks => Set<LoadCheck>();
@@ -79,6 +86,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
         modelBuilder.Entity<Driver>().HasQueryFilter(d => d.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<Location>().HasQueryFilter(l => l.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<FleetRoute>().HasQueryFilter(r => r.CompanyId == CurrentCompanyId);
+        modelBuilder.Entity<RouteStop>().HasQueryFilter(s => s.CompanyId == CurrentCompanyId);
+        modelBuilder.Entity<RouteLeg>().HasQueryFilter(l => l.CompanyId == CurrentCompanyId);
+        modelBuilder.Entity<Assignment>().HasQueryFilter(a => a.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<FuelLoad>().HasQueryFilter(l => l.CompanyId == CurrentCompanyId);
         modelBuilder.Entity<LoadCheck>().HasQueryFilter(c => c.CompanyId == CurrentCompanyId);
     }

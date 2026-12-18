@@ -1,5 +1,7 @@
+using Combustible.Api.Modules.Fleet.Assignments;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Locations;
+using Combustible.Api.Modules.Fleet.RouteProvider;
 using Combustible.Api.Modules.Fleet.Routes;
 using Combustible.Api.Modules.Fleet.Vehicles;
 
@@ -15,6 +17,9 @@ public static class FleetModule
         services.AddScoped<DriverLookup>();
         services.AddScoped<LocationService>();
         services.AddScoped<RouteService>();
+        services.AddScoped<RouteEstimator>();
+        services.AddScoped<AssignmentService>();
+        services.AddHttpClient<IRouteProvider, GoogleRouteProvider>(client => client.Timeout = TimeSpan.FromSeconds(15));
         return services;
     }
 }

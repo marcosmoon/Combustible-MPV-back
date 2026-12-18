@@ -24,7 +24,10 @@ public record ClientSettingsResponse(
     ControlMode GpsMode,
     ControlMode OdometerPhotoMode,
     DateTimeOffset? UpdatedAt,
-    string? UpdatedBy);
+    string? UpdatedBy,
+    bool AllowTollRoads,
+    decimal? FixedPricePerLiter,
+    decimal DeviationMarginPercent);
 
 public record UpdateClientSettingsRequest(
     decimal? PerformanceTolerancePercent,
@@ -40,7 +43,10 @@ public record UpdateClientSettingsRequest(
     ControlMode? IdentityMode,
     ControlMode? AmountCapMode,
     ControlMode? GpsMode,
-    ControlMode? OdometerPhotoMode);
+    ControlMode? OdometerPhotoMode,
+    bool? AllowTollRoads = null,
+    decimal? FixedPricePerLiter = null,
+    decimal? DeviationMarginPercent = null);
 
 public enum ActivateClientStatus
 {
