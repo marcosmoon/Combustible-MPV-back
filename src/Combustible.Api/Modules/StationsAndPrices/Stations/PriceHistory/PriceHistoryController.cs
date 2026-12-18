@@ -1,14 +1,17 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.StationsAndPrices.Stations.PriceHistory;
 
 [ApiController]
+[Authorize(Policy = Policies.Superadmin)]
 [Route("api/fuel-stations/{stationId:guid}/prices")]
 public class PriceHistoryController(AppDbContext db) : ControllerBase
 {

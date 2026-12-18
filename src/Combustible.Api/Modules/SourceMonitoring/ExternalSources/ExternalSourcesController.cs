@@ -1,9 +1,11 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.SourceMonitoring.Sync;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -11,6 +13,7 @@ using Microsoft.Extensions.Options;
 namespace Combustible.Api.Modules.SourceMonitoring.ExternalSources;
 
 [ApiController]
+[Authorize(Policy = Policies.Superadmin)]
 [Route("api/external-sources")]
 public class ExternalSourcesController(AppDbContext db, SyncRequests syncRequests, IOptions<ExternalSourcesOptions> options)
     : ControllerBase

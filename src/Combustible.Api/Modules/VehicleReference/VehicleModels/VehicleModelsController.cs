@@ -1,11 +1,14 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Combustible.Api.Modules.VehicleReference.VehicleModels;
 
 [ApiController]
+[Authorize(Policy = Policies.CompanyScoped)]
 [Route("api/vehicle-models")]
 public class VehicleModelsController(VehicleModelService service) : ControllerBase
 {
@@ -22,14 +25,17 @@ public class VehicleModelsController(VehicleModelService service) : ControllerBa
     public async Task<ActionResult<VehicleModelResponse>> Get(Guid id, CancellationToken cancellationToken) =>
         ToActionResult(await service.GetAsync(id, cancellationToken));
 
+    [Authorize(Policy = Policies.Superadmin)]
     [HttpPost("from-conuee")]
     public async Task<ActionResult<VehicleModelResponse>> CreateFromConuee(CreateFromConueeRequest request, CancellationToken cancellationToken) =>
         ToActionResult(await service.CreateFromConueeAsync(request, cancellationToken));
 
+    [Authorize(Policy = Policies.Superadmin)]
     [HttpPost]
     public async Task<ActionResult<VehicleModelResponse>> CreateManual(VehicleModelRequest request, CancellationToken cancellationToken) =>
         ToActionResult(await service.CreateManualAsync(request, cancellationToken));
 
+    [Authorize(Policy = Policies.Superadmin)]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<VehicleModelResponse>> Update(Guid id, VehicleModelRequest request, CancellationToken cancellationToken) =>
         ToActionResult(await service.UpdateAsync(id, request, cancellationToken));

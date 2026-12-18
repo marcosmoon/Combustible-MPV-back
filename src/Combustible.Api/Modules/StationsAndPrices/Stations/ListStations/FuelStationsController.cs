@@ -1,13 +1,16 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.StationsAndPrices.Stations.RegisterStation;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.StationsAndPrices.Stations.ListStations;
 
 [ApiController]
+[Authorize(Policy = Policies.CompanyScoped)]
 [Route("api/fuel-stations")]
 public class FuelStationsController(AppDbContext db, ManualStationService manualStations) : ControllerBase
 {
@@ -44,6 +47,7 @@ public class FuelStationsController(AppDbContext db, ManualStationService manual
         return new PagedResponse<FuelStationResponse>(items, page, pageSize, total);
     }
 
+    [Authorize(Policy = Policies.Superadmin)]
     [HttpPost]
     public async Task<ActionResult<FuelStationResponse>> CreateManual(
         ManualStationRequest request,

@@ -1,14 +1,17 @@
+using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.VehicleReference.CatalogImport;
 using Combustible.Api.Modules.VehicleReference.VehicleModels;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Combustible.Api.Modules.VehicleReference.CatalogQuery;
 
 [ApiController]
+[Authorize(Policy = Policies.Superadmin)]
 [Route("api/conuee-catalog")]
 public class ConueeCatalogController(AppDbContext db) : ControllerBase
 {
