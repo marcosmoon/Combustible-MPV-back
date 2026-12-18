@@ -337,6 +337,20 @@ public partial class FuelLoadsTests
         Assert.Equal(1, await QueryForCompanyAsync(companyA.Id, db => db.Set<FuelLoad>().CountAsync()));
     }
 
+    [Fact]
+    public async Task Capture_SimultaneousLoadsOfTheSameVehicle_SeeEachOther()
+    {
+        var vehicle = await CreateSequenceVehicleAsync("SEQ-001");
+
+        var captured = await Task.WhenAll(Enumerable.Range(0, 6)
+            .Select(i => CaptureByVehicleAsync(vehicle.Id, Base, $"10:0{i}", 10_000 + (i * 10), 5m)));
+
+        foreach (var load in captured)
+        {
+            Assert.Equal(LoadCheckResult.Alert, (await StoredCheckAsync(load.Id, LoadControl.Splitting)).Result);
+        }
+    }
+
     private static LoadCheckResponse ControlOf(FuelLoadResponse load, LoadControl control) =>
         load.Checks.Single(c => c.Control == control);
 

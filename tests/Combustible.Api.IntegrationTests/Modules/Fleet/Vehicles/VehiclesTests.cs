@@ -297,6 +297,18 @@ public class VehiclesTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Update_OfADeactivatedVehicle_ReturnsBadRequest()
+    {
+        var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
+        (await SendAsync(superadmin, HttpMethod.Put, $"/api/vehicles/{vehicle.Id}/status", companyA.Id, new { active = false })).EnsureSuccessStatusCode();
+
+        var response = await SendAsync(superadmin, HttpMethod.Put, $"/api/vehicles/{vehicle.Id}", companyA.Id,
+            new { tankLiters = 50m, combinedKmPerLiter = 12m, kmPerDay = 100m });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task SetStatus_DeactivatesAndReactivatesTheVehicle()
     {
         var vehicle = await ReadAsync<VehicleResponse>(await CreateAsync(companyA.Id, "ABC-123"));
