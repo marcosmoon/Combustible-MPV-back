@@ -101,6 +101,14 @@ public class FuelLoadService(
             resolution = await driverLookup.ResolveByCardAsync(companyId, valid.CardNumber!, cancellationToken);
         }
 
+        // The lock comes before reading the previous loads, so a concurrent capture is either already committed or waits.
+        // A preview saves nothing, so it does not queue behind the captures.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (persist && !await CompanyLoadLock.TryAcquireAsync(db, companyId, cancellationToken))
+        {
+            return Outcome<FuelLoadResponse>.Conflict(CompanyLoadLock.BusyMessage);
+        }
+
         var load = new FuelLoad
         {
             Id = Guid.NewGuid(),
@@ -192,7 +200,6 @@ public class FuelLoadService(
         // splitting controls also depend on the neighbours: this load, the next one and the ones inside the splitting
         // window are re-evaluated. An unauthorized load is outside every sequence, so nothing is re-evaluated for it.
         // Everything commits together. A preview runs the same steps and rolls the transaction back.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (authorized && load.TicketUuid is not null)
         {

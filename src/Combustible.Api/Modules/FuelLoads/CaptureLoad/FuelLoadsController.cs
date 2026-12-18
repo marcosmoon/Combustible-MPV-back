@@ -118,7 +118,7 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
                 Status = StatusCodes.Status400BadRequest,
             }),
             OutcomeStatus.BadRequest => Problem(statusCode: StatusCodes.Status400BadRequest, title: "Solicitud inválida", detail: outcome.Message),
-            OutcomeStatus.Conflict => Problem(statusCode: StatusCodes.Status409Conflict, title: "Carga duplicada", detail: outcome.Message),
+            OutcomeStatus.Conflict => Problem(statusCode: StatusCodes.Status409Conflict, title: "No se pudo guardar", detail: outcome.Message),
             _ => throw new InvalidOperationException("Unknown outcome."),
         };
 }

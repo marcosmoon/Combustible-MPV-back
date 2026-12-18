@@ -20,12 +20,22 @@ public class AttachTicketService(
 {
     public async Task<Outcome<FuelLoadResponse>> AttachAsync(Guid loadId, AttachTicketRequest request, CancellationToken cancellationToken)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
         // The company query filter hides the loads of other companies, so they are a 404.
         var load = await db.Set<FuelLoad>().SingleOrDefaultAsync(l => l.Id == loadId, cancellationToken);
         if (load is null)
         {
             return Outcome<FuelLoadResponse>.NotFound($"No existe la carga '{loadId}'.");
         }
+
+        if (!await CompanyLoadLock.TryAcquireAsync(db, load.CompanyId, cancellationToken))
+        {
+            return Outcome<FuelLoadResponse>.Conflict(CompanyLoadLock.BusyMessage);
+        }
+
+        // Read again under the lock: another request may have attached a ticket meanwhile.
+        await db.Entry(load).ReloadAsync(cancellationToken);
 
         var errors = new Dictionary<string, string[]>();
         var (uuid, amount) = Validate(request, load.Amount, errors);
@@ -39,7 +49,6 @@ public class AttachTicketService(
             return Outcome<FuelLoadResponse>.Invalid(errors);
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         load.TicketUuid = uuid;
         load.TicketAmount = amount;
 

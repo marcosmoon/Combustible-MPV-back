@@ -130,6 +130,14 @@ public class VehicleService(
             return NotFound(id);
         }
 
+        if (!vehicle.IsActive)
+        {
+            return Outcome<VehicleResponse>.Invalid(new Dictionary<string, string[]>
+            {
+                ["vehicle"] = ["El vehículo está dado de baja. Reactívalo para editarlo."],
+            });
+        }
+
         var errors = new Errors();
         ValidateTank(request.TankLiters, errors);
         ValidatePerformance(request.CombinedKmPerLiter, errors);
