@@ -1,4 +1,5 @@
 using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Csv;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
@@ -35,6 +36,38 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
         return outcome.Status == OutcomeStatus.NotFound
             ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Vehículo no encontrado", detail: outcome.Message)
             : Ok(outcome.Value);
+    }
+
+    /// <summary>The same list as <c>GET /api/fuel-loads</c> with the same filters, as a CSV file (up to 10,000 rows).</summary>
+    [HttpGet("export")]
+    public async Task<IActionResult> Export(
+        Guid? vehicleId,
+        bool onlyAlerts = false,
+        LoadAuthorization? authorization = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var first = await listService.ListAsync(vehicleId, onlyAlerts, authorization, 1, 1, cancellationToken);
+        if (first.Status == OutcomeStatus.NotFound)
+        {
+            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Vehículo no encontrado", detail: first.Message);
+        }
+
+        var loads = await CsvExport.AllPagesAsync(async (page, size) =>
+            (await listService.ListAsync(vehicleId, onlyAlerts, authorization, page, size, cancellationToken)).Value!);
+        return CsvExport.ToFile(
+            "cargas.csv",
+            ["Fecha", "Hora", "Placa", "Conductor", "Estación", "Tarjeta", "Importe", "Precio por litro", "Litros", "Odómetro", "Km de ruta", "UUID del ticket", "Autorización", "Evaluación", "Alertas"],
+            loads.Select(l => (IReadOnlyList<object?>)
+            [
+                l.LoadDate, l.LoadTime, l.VehiclePlate, l.DriverName, l.FuelStationName, l.CardNumber, l.Amount, l.PricePerLiter,
+                l.Liters, l.Odometer, l.RouteKm, l.TicketUuid, ExportLabels.Authorization(l.Authorization), ExportLabels.Evaluation(l.Evaluation), l.AlertCount,
+            ]));
     }
 
     /// <summary>One load with every control, its values, formula and review state (the cap calculation lives in the amount cap values).</summary>
