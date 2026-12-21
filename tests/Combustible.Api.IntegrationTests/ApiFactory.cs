@@ -28,8 +28,10 @@ namespace Combustible.Api.IntegrationTests;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    public const string ConnectionString =
-        "Server=.;Database=CombustibleDB_Tests;Trusted_Connection=True;TrustServerCertificate=True";
+    /// <summary>Local SQL Server by default; CI points it elsewhere with TEST_SQL_CONNECTION.</summary>
+    public static readonly string ConnectionString =
+        Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION")
+        ?? "Server=.;Database=CombustibleDB_Tests;Trusted_Connection=True;TrustServerCertificate=True";
 
     public FakeConueeFileSource Files { get; } = new();
 
