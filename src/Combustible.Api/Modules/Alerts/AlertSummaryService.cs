@@ -20,6 +20,18 @@ public class AlertSummaryService(AppDbContext db)
          select new AlertGroup(g.Key.VehicleId, g.Key.LoadDate, g.Key.Severity!.Value, g.Key.ReviewStatus, g.Count()))
         .ToListAsync(cancellationToken);
 
+    /// <summary>The same alerts as <see cref="GroupsAsync"/> grouped by the driver of the load.</summary>
+    public Task<List<DriverAlertGroup>> DriverGroupsAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
+        (from c in db.Set<LoadCheck>().AsNoTracking()
+         join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
+         where c.Result == LoadCheckResult.Alert
+            && l.Authorization == LoadAuthorization.Authorized
+            && l.LoadDate >= fromDate
+            && l.LoadDate <= toDate
+         group c by new { l.DriverId, c.Severity, c.ReviewStatus } into g
+         select new DriverAlertGroup(g.Key.DriverId, g.Key.Severity!.Value, g.Key.ReviewStatus, g.Count()))
+        .ToListAsync(cancellationToken);
+
     /// <summary>Rule D4 over the alerts of the range that are open or were closed as a confirmed deviation.</summary>
     public async Task<EstimatedLoss> LossAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
     {
