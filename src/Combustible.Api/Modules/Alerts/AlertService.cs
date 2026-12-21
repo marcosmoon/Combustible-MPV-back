@@ -3,6 +3,7 @@ using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.Alerts.ListAlerts;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
 using Combustible.Api.Modules.FuelLoads;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Combustible.Api.Modules.Alerts;
 
 /// <summary>Lists the alerts of the company and writes their review columns; the check result itself is never touched.</summary>
-public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogService auditLog, TimeProvider timeProvider)
 {
     public const int MaxPageSize = 100;
     public const int MaxNoteLength = 140;
@@ -116,7 +117,16 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             return Outcome<AlertResponse>.Invalid(errors);
         }
 
+        var before = ReviewValues.From(check);
         check.MarkReviewed(request.Reason!.Value, note!, currentUser.Name, timeProvider.GetUtcNow());
+        auditLog.Record(
+            check.CompanyId,
+            AuditAction.Reviewed,
+            nameof(LoadCheck),
+            check.Id,
+            $"Revisó la alerta ({ReasonLabel(check.ReviewReason!.Value)})",
+            before,
+            ReviewValues.From(check));
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(checkId, cancellationToken);
     }
@@ -129,10 +139,24 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             return Outcome<AlertResponse>.NotFound($"No existe la alerta '{checkId}'.");
         }
 
-        check.Reopen();
+        if (check.ReviewStatus == AlertReviewStatus.Reviewed)
+        {
+            var before = ReviewValues.From(check);
+            check.Reopen();
+            auditLog.Record(check.CompanyId, AuditAction.Reopened, nameof(LoadCheck), check.Id, "Reabrió la alerta", before, ReviewValues.From(check));
+        }
+
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(checkId, cancellationToken);
     }
+
+    private static string ReasonLabel(AlertReviewReason reason) => reason switch
+    {
+        AlertReviewReason.ConfirmedDeviation => "desviación confirmada",
+        AlertReviewReason.Justified => "justificada",
+        AlertReviewReason.DataError => "error de datos",
+        _ => reason.ToString(),
+    };
 
     private async Task<Outcome<AlertResponse>> GetAsync(Guid checkId, CancellationToken cancellationToken)
     {
@@ -177,6 +201,12 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvide
         row.Check.ReviewNote,
         row.Check.ReviewedAt,
         row.Check.ReviewedBy);
+
+    /// <summary>The review columns of an alert, kept before and after a review or reopen for the change log.</summary>
+    private sealed record ReviewValues(AlertReviewStatus ReviewStatus, AlertReviewReason? ReviewReason, string? ReviewNote)
+    {
+        public static ReviewValues From(LoadCheck check) => new(check.ReviewStatus, check.ReviewReason, check.ReviewNote);
+    }
 
     private sealed class Row
     {
