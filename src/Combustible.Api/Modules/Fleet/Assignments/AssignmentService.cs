@@ -52,6 +52,8 @@ public class AssignmentService(
     public const string VehicleTakenMessage = "El vehículo ya está asignado a otro conductor ese día.";
     public const string ClosedTripMessage = "El viaje ya está cerrado; quita el odómetro de regreso para cambiarlo.";
 
+    public const string StartedTripMessage = "El viaje ya tiene odómetro; no se puede liberar.";
+
     private const int MaxPageSize = 100;
     private const int MaxExplanationLength = 250;
     private const int MaxOdometer = 9_999_999;
@@ -155,6 +157,25 @@ public class AssignmentService(
         assignment.RouteId = request.RouteId.Value;
         Touch(assignment);
         return await SaveAsync(id, Outcome<AssignmentResponse>.Ok, cancellationToken);
+    }
+
+    /// <summary>A trip with odometer readings is history for the deviation report, so only an unstarted one can be freed.</summary>
+    public async Task<Outcome<bool>> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var assignment = await db.Set<Assignment>().FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
+        if (assignment is null)
+        {
+            return Outcome<bool>.NotFound($"No existe la asignación '{id}'.");
+        }
+
+        if (assignment.OdometerStart is not null || assignment.OdometerEnd is not null)
+        {
+            return Outcome<bool>.Invalid(new Dictionary<string, string[]> { ["date"] = [StartedTripMessage] });
+        }
+
+        db.Remove(assignment);
+        await db.SaveChangesAsync(cancellationToken);
+        return Outcome<bool>.Ok(true);
     }
 
     public async Task<Outcome<AssignmentResponse>> SetOdometerAsync(

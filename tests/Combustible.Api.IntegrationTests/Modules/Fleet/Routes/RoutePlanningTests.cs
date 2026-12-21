@@ -383,6 +383,35 @@ public class RoutePlanningTests(ApiFactory factory) : IAsyncLifetime
         Assert.Empty((await ReadAsync<PagedResponse<AssignmentResponse>>(await SendAsync(HttpMethod.Get, "/api/assignments", companyA))).Items);
     }
 
+    [Fact]
+    public async Task Week_ListsTheDriversAndDeleteFreesAnUnstartedTrip()
+    {
+        var assignment = await CreateAssignmentAsync();
+
+        var week = await ReadAsync<WeekResponse>(await SendAsync(HttpMethod.Get, $"/api/assignments/week?date={assignment.Date:yyyy-MM-dd}", companyA));
+        var otherCompany = await ReadAsync<WeekResponse>(await SendAsync(HttpMethod.Get, $"/api/assignments/week?date={assignment.Date:yyyy-MM-dd}", companyB));
+        var cell = week.Drivers.Single().Days.Single(d => d.AssignmentId == assignment.Id);
+        var foreignDelete = await SendAsync(HttpMethod.Delete, $"/api/assignments/{assignment.Id}", companyB);
+        var deleted = await SendAsync(HttpMethod.Delete, $"/api/assignments/{assignment.Id}", companyA);
+
+        Assert.Equal("AAA-111", cell.VehiclePlate);
+        Assert.Empty(otherCompany.Drivers);
+        Assert.Equal(HttpStatusCode.NotFound, foreignDelete.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Empty((await ReadAsync<PagedResponse<AssignmentResponse>>(await SendAsync(HttpMethod.Get, "/api/assignments", companyA))).Items);
+    }
+
+    [Fact]
+    public async Task Delete_RejectsATripThatAlreadyHasOdometer()
+    {
+        var assignment = await CreateAssignmentAsync();
+        (await SendAsync(HttpMethod.Put, $"/api/assignments/{assignment.Id}/odometer", companyA, new { odometerStart = 100 })).EnsureSuccessStatusCode();
+
+        var response = await SendAsync(HttpMethod.Delete, $"/api/assignments/{assignment.Id}", companyA);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private async Task<AssignmentResponse> CreateAssignmentAsync()
     {
         var route = await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Post, "/api/routes", "Puebla"));
