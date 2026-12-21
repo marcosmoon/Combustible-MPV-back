@@ -10,7 +10,7 @@ namespace Combustible.Api.Modules.Fleet.Assignments;
 [ApiController]
 [Route("api/assignments")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class AssignmentsController(CurrentCompany currentCompany, AssignmentService service)
+public class AssignmentsController(CurrentCompany currentCompany, AssignmentService service, AssignmentImportService importService)
     : CompanyScopedControllerBase(currentCompany, "sus asignaciones")
 {
     [HttpGet]
@@ -37,6 +37,26 @@ public class AssignmentsController(CurrentCompany currentCompany, AssignmentServ
     {
         var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
         return problem ?? ToActionResult(await service.CreateAsync(request, companyId, cancellationToken));
+    }
+
+    /// <summary>Imports a file of assignments (the CSV of the web or the TMS of the client); see <see cref="AssignmentImportService"/>.</summary>
+    [HttpPost("batch")]
+    public async Task<ActionResult<ImportAssignmentsResponse>> Import(ImportAssignmentsRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var outcome = await importService.ImportAsync(request, companyId, cancellationToken);
+        return outcome.Status == OutcomeStatus.Ok
+            ? outcome.Value!
+            : ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            });
     }
 
     [HttpPut("{id:guid}")]
