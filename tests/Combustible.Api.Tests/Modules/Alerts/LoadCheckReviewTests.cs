@@ -12,7 +12,7 @@ public class LoadCheckReviewTests
     {
         var check = new LoadCheck { Id = Guid.NewGuid(), Control = LoadControl.TankCapacity };
         check.Apply(new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, "fórmula"));
-        check.MarkReviewed("Justificada", "ana", Now);
+        check.MarkReviewed(AlertReviewReason.Justified, "Justificada", "ana", Now);
         return check;
     }
 

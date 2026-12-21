@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218211258_AddRoutePlanningAndTrips";
+    public override string LastMigrationId => "20261221032541_AddAlertReviewReason";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -842,6 +842,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("nvarchar(500)");
 
+                b.Property<string>("ReviewReason")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
                 b.Property<string>("ReviewStatus")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
@@ -878,7 +882,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_LoadChecks_Reason", "([Result] = 'NotEvaluated' AND [Reason] IS NOT NULL AND LEN([Reason]) > 0) OR ([Result] <> 'NotEvaluated' AND [Reason] IS NULL)");
 
-                        t.HasCheckConstraint("CK_LoadChecks_Review", "([ReviewStatus] = 'Open' AND [ReviewNote] IS NULL AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL) OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewNote] IS NOT NULL AND LEN([ReviewNote]) > 0 AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL)");
+                        t.HasCheckConstraint("CK_LoadChecks_Review", "([ReviewStatus] = 'Open' AND [ReviewReason] IS NULL AND [ReviewNote] IS NULL AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL) OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewReason] IS NOT NULL AND [ReviewNote] IS NOT NULL AND LEN([ReviewNote]) > 0 AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL)");
 
                         t.HasCheckConstraint("CK_LoadChecks_Severity", "([Result] = 'Alert' AND [Severity] IS NOT NULL) OR ([Result] <> 'Alert' AND [Severity] IS NULL)");
                     });

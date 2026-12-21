@@ -45,7 +45,7 @@ public class FuelLoadDetailTests(ApiFactory factory) : IAsyncLifetime
         var captured = await CaptureAsync(vehicle.Id, amount: 500m, liters: 20m, date: Today.AddDays(-20));
         var deadline = captured.Checks.Single(c => c.Control == LoadControl.TicketDeadline);
         Assert.Equal(LoadCheckResult.Alert, deadline.Result);
-        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{deadline.Id}/review", scenario.CompanyA.Id, new { note = "Ticket en camino" })).EnsureSuccessStatusCode();
+        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{deadline.Id}/review", scenario.CompanyA.Id, new { reason = "Justified", note = "Ticket en camino" })).EnsureSuccessStatusCode();
 
         var load = await ReportScenario.ReadAsync<FuelLoadResponse>(await scenario.Send(scenario.Superadmin, HttpMethod.Get, $"/api/fuel-loads/{captured.Id}", scenario.CompanyA.Id));
 

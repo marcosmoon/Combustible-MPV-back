@@ -21,9 +21,10 @@ public record AlertResponse(
     string? Formula,
     IReadOnlyList<LoadCheckValue> Values,
     AlertReviewStatus Status,
+    AlertReviewReason? ReviewReason,
     string? ReviewNote,
     DateTimeOffset? ReviewedAt,
     string? ReviewedBy);
 
 /// <summary>Body of <c>PUT /api/alerts/{checkId}/review</c>.</summary>
-public record ReviewAlertRequest(string? Note);
+public record ReviewAlertRequest(AlertReviewReason? Reason, string? Note);

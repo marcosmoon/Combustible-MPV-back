@@ -154,7 +154,7 @@ public class DashboardTests(ApiFactory factory) : IAsyncLifetime
         await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today.AddDays(-2), checks: [SeedCheck.Alert(LoadControl.FuelPrice, LoadCheckSeverity.Medium)]);
 
         var open = await GetAsync(scenario.CompanyA.Id, "");
-        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{criticalId}/review", scenario.CompanyA.Id, new { note = "Justificada" })).EnsureSuccessStatusCode();
+        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{criticalId}/review", scenario.CompanyA.Id, new { reason = "Justified", note = "Justificada" })).EnsureSuccessStatusCode();
         var reviewed = await GetAsync(scenario.CompanyA.Id, "");
 
         Assert.Equal([Today.AddDays(-4)], open.Daily.Where(d => d.HasOpenCriticalAlert).Select(d => d.Date));
@@ -163,6 +163,26 @@ public class DashboardTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(1, reviewed.OpenAlertsCount);
         Assert.Equal(0, reviewed.VehicleRisk.Single().CriticalCount);
         Assert.Equal(4, reviewed.VehicleRisk.Single().Score);
+    }
+
+    [Fact]
+    public async Task Get_CountsTheReviewedAlertsAndTheConfirmedOnesAsHits()
+    {
+        var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
+        var confirmedId = Guid.NewGuid();
+        var justifiedId = Guid.NewGuid();
+        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, checks:
+        [
+            SeedCheck.Alert(LoadControl.TankCapacity, LoadCheckSeverity.Critical, id: confirmedId),
+            SeedCheck.Alert(LoadControl.FuelPrice, LoadCheckSeverity.Medium, id: justifiedId),
+            SeedCheck.Alert(LoadControl.Schedule, LoadCheckSeverity.Low),
+        ]);
+        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{confirmedId}/review", scenario.CompanyA.Id, new { reason = "ConfirmedDeviation", note = "Real" })).EnsureSuccessStatusCode();
+        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{justifiedId}/review", scenario.CompanyA.Id, new { reason = "DataError", note = "Dato mal capturado" })).EnsureSuccessStatusCode();
+
+        var dashboard = await GetAsync(scenario.CompanyA.Id, "");
+
+        Assert.Equal((2, 1, 1), (dashboard.ReviewedAlertsCount, dashboard.ConfirmedAlertsCount, dashboard.OpenAlertsCount));
     }
 
     [Fact]

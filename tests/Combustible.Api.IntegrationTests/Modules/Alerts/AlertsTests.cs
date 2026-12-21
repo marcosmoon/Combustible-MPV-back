@@ -154,6 +154,35 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Maybe")]
+    public async Task Review_WithoutAValidReason_ReturnsBadRequest(string? reason)
+    {
+        var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
+        var checkId = await SeedAlertAsync(vehicle.Id, Today, LoadCheckSeverity.Critical);
+
+        var response = await ReviewAsync(scenario.Superadmin, scenario.CompanyA.Id, checkId, "Nota", reason);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(AlertReviewStatus.Open, (await scenario.StoredCheckAsync(scenario.CompanyA.Id, checkId)).ReviewStatus);
+    }
+
+    [Fact]
+    public async Task Review_StoresTheReasonAndReopenClearsIt()
+    {
+        var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
+        var checkId = await SeedAlertAsync(vehicle.Id, Today, LoadCheckSeverity.Critical);
+
+        var reviewed = await ReportScenario.ReadAsync<AlertResponse>(
+            await ReviewAsync(scenario.Superadmin, scenario.CompanyA.Id, checkId, "Era real", "ConfirmedDeviation"));
+        Assert.Equal(AlertReviewReason.ConfirmedDeviation, reviewed.ReviewReason);
+
+        var reopened = await ReportScenario.ReadAsync<AlertResponse>(
+            await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{checkId}/reopen", scenario.CompanyA.Id));
+        Assert.Null(reopened.ReviewReason);
+    }
+
     [Fact]
     public async Task Review_MarksTheAlertReviewedWithTheNoteAndTheReviewer()
     {
@@ -377,8 +406,8 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
             odometerPhoto = true,
         }));
 
-    private Task<HttpResponseMessage> ReviewAsync(HttpClient client, Guid? companyId, Guid checkId, string? note) =>
-        scenario.Send(client, HttpMethod.Put, $"/api/alerts/{checkId}/review", companyId, new { note });
+    private Task<HttpResponseMessage> ReviewAsync(HttpClient client, Guid? companyId, Guid checkId, string? note, string? reason = "Justified") =>
+        scenario.Send(client, HttpMethod.Put, $"/api/alerts/{checkId}/review", companyId, new { reason, note });
 
     private async Task<PagedResponse<AlertResponse>> ListAsync(Guid companyId, string query) =>
         await ReportScenario.ReadAsync<PagedResponse<AlertResponse>>(await scenario.Send(scenario.Superadmin, HttpMethod.Get, $"/api/alerts{query}", companyId));

@@ -43,6 +43,8 @@ public class DashboardService(AppDbContext db, AlertSummaryService alertSummary,
             .ToListAsync(cancellationToken);
 
         var alerts = await alertSummary.GroupsAsync(from, to, cancellationToken);
+        var loss = await alertSummary.LossAsync(from, to, cancellationToken);
+        var (reviewed, confirmed) = await alertSummary.ReviewOutcomeAsync(from, to, cancellationToken);
         var open = alerts.Where(a => a.Status == AlertReviewStatus.Open).ToList();
         var criticalDays = open.Where(a => a.Severity == LoadCheckSeverity.Critical).Select(a => a.LoadDate).ToHashSet();
 
@@ -67,6 +69,11 @@ public class DashboardService(AppDbContext db, AlertSummaryService alertSummary,
             open.Sum(a => a.Count),
             open.Where(a => a.Severity == LoadCheckSeverity.Critical).Sum(a => a.Count),
             pendingTicketCount,
+            loss.ExcessLitersAmount,
+            loss.OverpriceAmount,
+            loss.Total,
+            reviewed,
+            confirmed,
             daily,
             await VehicleRiskAsync(alerts, perVehicle.ToDictionary(v => v.VehicleId, v => v.Count), cancellationToken)));
     }

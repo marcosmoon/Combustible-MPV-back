@@ -91,6 +91,11 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvide
     {
         var note = request.Note?.Trim();
         var errors = new Dictionary<string, string[]>();
+        if (request.Reason is not { } reason || !Enum.IsDefined(reason))
+        {
+            errors["reason"] = ["Elige el motivo de la revisión."];
+        }
+
         if (string.IsNullOrEmpty(note))
         {
             errors["note"] = ["El motivo es obligatorio."];
@@ -111,7 +116,7 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             return Outcome<AlertResponse>.Invalid(errors);
         }
 
-        check.MarkReviewed(note!, currentUser.Name, timeProvider.GetUtcNow());
+        check.MarkReviewed(request.Reason!.Value, note!, currentUser.Name, timeProvider.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken);
         return await GetAsync(checkId, cancellationToken);
     }
@@ -168,6 +173,7 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, TimeProvide
         row.Check.Formula,
         row.Check.Values ?? [],
         row.Check.ReviewStatus,
+        row.Check.ReviewReason,
         row.Check.ReviewNote,
         row.Check.ReviewedAt,
         row.Check.ReviewedBy);
