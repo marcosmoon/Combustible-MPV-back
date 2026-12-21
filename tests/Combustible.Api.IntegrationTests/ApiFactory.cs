@@ -1,5 +1,6 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
@@ -100,6 +101,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.Set<Combustible.Api.Modules.Fleet.Assignments.Assignment>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<FleetRoute>().IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.Set<Location>().IgnoreQueryFilters().ExecuteDeleteAsync();
+        await db.Set<AuditEntry>().ExecuteDeleteAsync();
         await db.Set<CompanyUser>().ExecuteDeleteAsync();
         await db.Set<ClientSettings>().ExecuteDeleteAsync();
         await db.Set<Client>().ExecuteDeleteAsync();

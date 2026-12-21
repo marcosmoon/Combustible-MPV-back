@@ -1,4 +1,5 @@
 using Combustible.Api.Common.Auth;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
 using Combustible.Api.Modules.ClientsAndAccess.ReportPeriods;
@@ -76,6 +77,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CompanyScope c
     public DbSet<FuelLoad> FuelLoads => Set<FuelLoad>();
 
     public DbSet<LoadCheck> LoadChecks => Set<LoadCheck>();
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
