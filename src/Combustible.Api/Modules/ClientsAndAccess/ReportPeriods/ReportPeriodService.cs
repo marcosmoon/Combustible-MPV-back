@@ -1,5 +1,6 @@
 using Combustible.Api.Common.Results;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.AuditLog;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Combustible.Api.Modules.ClientsAndAccess.ReportPeriods;
 
 /// <summary>Period options of the report filters of a company. Owned by ClientsAndAccess; the reports themselves accept any number of days.</summary>
-public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
+public class ReportPeriodService(AppDbContext db, AuditLogService auditLog, TimeProvider timeProvider)
 {
     public const string DuplicateMessage = "Ya existe ese periodo.";
     public const string DaysRangeMessage = "Los días deben estar entre 1 y 365.";
@@ -91,7 +92,18 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
             CreatedAt = timeProvider.GetUtcNow(),
         };
 
-        return await SaveSwitchingDefaultAsync(period, isNew: true, Outcome<ReportPeriodResponse>.Created, cancellationToken);
+        return await SaveSwitchingDefaultAsync(
+            period,
+            isNew: true,
+            Outcome<ReportPeriodResponse>.Created,
+            () => auditLog.Record(
+                companyId,
+                AuditAction.Created,
+                nameof(ReportPeriod),
+                period.Id,
+                $"Agregó el periodo de reporte de {period.Days} días ({ScopeLabel(scope)})",
+                after: PeriodValues.From(period)),
+            cancellationToken);
     }
 
     public async Task<Outcome<ReportPeriodResponse>> UpdateAsync(
@@ -122,9 +134,28 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
             return Invalid("days", DuplicateMessage);
         }
 
+        var before = PeriodValues.From(period);
         period.Days = days;
         period.IsDefault = request.IsDefault;
-        return await SaveSwitchingDefaultAsync(period, isNew: false, Outcome<ReportPeriodResponse>.Ok, cancellationToken);
+        return await SaveSwitchingDefaultAsync(
+            period,
+            isNew: false,
+            Outcome<ReportPeriodResponse>.Ok,
+            () =>
+            {
+                if (AuditDiff.Changes(before, PeriodValues.From(period)) is not null)
+                {
+                    auditLog.Record(
+                        period.CompanyId,
+                        AuditAction.Updated,
+                        nameof(ReportPeriod),
+                        period.Id,
+                        $"Cambió el periodo de reporte de {before.Days} a {period.Days} días ({ScopeLabel(period.Scope)})",
+                        before,
+                        PeriodValues.From(period));
+                }
+            },
+            cancellationToken);
     }
 
     public async Task<Outcome<ReportPeriodResponse>> DeleteAsync(Guid id, CancellationToken cancellationToken)
@@ -143,6 +174,13 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.Remove(period);
+        auditLog.Record(
+            period.CompanyId,
+            AuditAction.Removed,
+            nameof(ReportPeriod),
+            period.Id,
+            $"Quitó el periodo de reporte de {period.Days} días ({ScopeLabel(period.Scope)})",
+            before: PeriodValues.From(period));
         await db.SaveChangesAsync(cancellationToken);
         if (period.IsDefault)
         {
@@ -182,6 +220,7 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
         ReportPeriod period,
         bool isNew,
         Func<ReportPeriodResponse, Outcome<ReportPeriodResponse>> success,
+        Action recordAudit,
         CancellationToken cancellationToken)
     {
         try
@@ -199,6 +238,7 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
                 db.Add(period);
             }
 
+            recordAudit();
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -209,6 +249,13 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
 
         return success(ToResponse(period));
     }
+
+    private static string ScopeLabel(ReportScope scope) => scope switch
+    {
+        ReportScope.Dashboard => "tablero",
+        ReportScope.Performance => "rendimiento",
+        _ => scope.ToString(),
+    };
 
     private static string? ValidateDays(int? days) => days switch
     {
@@ -234,6 +281,12 @@ public class ReportPeriodService(AppDbContext db, TimeProvider timeProvider)
 
     private static Outcome<ReportPeriodResponse> NotFound(Guid id) =>
         Outcome<ReportPeriodResponse>.NotFound($"No existe el periodo '{id}'.");
+
+    /// <summary>A period as the change log keeps it: its report, days and whether it is the default.</summary>
+    private sealed record PeriodValues(ReportScope Scope, int Days, bool IsDefault)
+    {
+        public static PeriodValues From(ReportPeriod period) => new(period.Scope, period.Days, period.IsDefault);
+    }
 
     private static ReportPeriodResponse ToResponse(ReportPeriod period) =>
         new(period.Id, period.Scope, period.Days, period.IsDefault);

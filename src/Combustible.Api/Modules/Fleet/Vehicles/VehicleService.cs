@@ -2,6 +2,7 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.VehicleReference.FuelTypes;
 using Combustible.Api.Modules.VehicleReference.VehicleModels;
@@ -15,6 +16,7 @@ public class VehicleService(
     AppDbContext db,
     CompanySettingsService companySettings,
     ICurrentUser currentUser,
+    AuditLogService auditLog,
     TimeProvider timeProvider)
 {
     public const string DuplicatePlateMessage = "Ya existe un vehículo con esa placa en la empresa.";
@@ -106,6 +108,13 @@ public class VehicleService(
         };
 
         db.Add(vehicle);
+        auditLog.Record(
+            companyId,
+            AuditAction.Created,
+            nameof(Vehicle),
+            vehicle.Id,
+            $"Dio de alta el vehículo {plate}",
+            after: new { plate, vehicle.VehicleModelId, vehicle.TankLiters, vehicle.CombinedKmPerLiter });
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -149,6 +158,7 @@ public class VehicleService(
 
         var model = await db.Set<VehicleModel>().AsNoTracking()
             .SingleAsync(m => m.Id == vehicle.VehicleModelId, cancellationToken);
+        var before = SpecsValues.From(vehicle);
         vehicle.TankLiters = Math.Round(request.TankLiters!.Value, 2);
         vehicle.TankLitersAdjusted = vehicle.TankLiters != model.TankLiters;
         vehicle.CombinedKmPerLiter = Math.Round(request.CombinedKmPerLiter!.Value, 2);
@@ -156,6 +166,11 @@ public class VehicleService(
         vehicle.KmPerDay = request.KmPerDay is { } kmPerDay ? Math.Round(kmPerDay, 2) : null;
         vehicle.UpdatedAt = timeProvider.GetUtcNow();
         vehicle.UpdatedBy = currentUser.Name;
+        if (AuditDiff.Changes(before, SpecsValues.From(vehicle)) is { } changes)
+        {
+            auditLog.Record(vehicle.CompanyId, AuditAction.Updated, nameof(Vehicle), vehicle.Id, $"Cambió las especificaciones del vehículo {vehicle.Plate}", changes.Before, changes.After);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
         var row = await Rows().SingleAsync(r => r.Vehicle.Id == vehicle.Id, cancellationToken);
@@ -181,9 +196,16 @@ public class VehicleService(
             return NotFound(id);
         }
 
+        var before = new StatusValues(vehicle.IsActive);
         vehicle.IsActive = active;
         vehicle.UpdatedAt = timeProvider.GetUtcNow();
         vehicle.UpdatedBy = currentUser.Name;
+        if (AuditDiff.Changes(before, new StatusValues(vehicle.IsActive)) is { } changes)
+        {
+            var summary = active ? $"Reactivó el vehículo {vehicle.Plate}" : $"Dio de baja el vehículo {vehicle.Plate}";
+            auditLog.Record(vehicle.CompanyId, AuditAction.StatusChanged, nameof(Vehicle), vehicle.Id, summary, changes.Before, changes.After);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
         var row = await Rows().SingleAsync(r => r.Vehicle.Id == vehicle.Id, cancellationToken);
@@ -280,6 +302,20 @@ public class VehicleService(
         row.Vehicle.KmPerDay ?? companyDefaultKmPerDay,
         row.Vehicle.KmPerDay is null ? VehicleKmPerDaySource.CompanyDefault : VehicleKmPerDaySource.Vehicle,
         row.Vehicle.IsActive);
+
+    /// <summary>The editable specs of a vehicle, compared before and after an update to build the change log entry.</summary>
+    private sealed record SpecsValues(
+        decimal TankLiters,
+        bool TankLitersAdjusted,
+        decimal CombinedKmPerLiter,
+        bool CombinedKmPerLiterAdjusted,
+        decimal? KmPerDay)
+    {
+        public static SpecsValues From(Vehicle vehicle) =>
+            new(vehicle.TankLiters, vehicle.TankLitersAdjusted, vehicle.CombinedKmPerLiter, vehicle.CombinedKmPerLiterAdjusted, vehicle.KmPerDay);
+    }
+
+    private sealed record StatusValues(bool IsActive);
 
     private sealed class Row
     {

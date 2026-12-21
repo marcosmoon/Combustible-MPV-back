@@ -2,6 +2,7 @@ using System.Net.Mail;
 
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 
 using Microsoft.Data.SqlClient;
@@ -13,6 +14,7 @@ public class CompanyUserService(
     AppDbContext db,
     IIdentityProviderAdmin identityProvider,
     ICurrentUser currentUser,
+    AuditLogService auditLog,
     TimeProvider timeProvider,
     ILogger<CompanyUserService> logger)
 {
@@ -82,6 +84,7 @@ public class CompanyUserService(
             CreatedBy = currentUser.Name,
         };
         db.Add(user);
+        auditLog.Record(clientId, AuditAction.Created, nameof(CompanyUser), user.Id, $"Dio de alta al usuario {user.Email}", after: AuditedUser.From(user));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -113,8 +116,15 @@ public class CompanyUserService(
 
         await identityProvider.DisableUserAsync(user.ExternalUserId, cancellationToken);
         db.Remove(user);
+        auditLog.Record(clientId, AuditAction.Removed, nameof(CompanyUser), user.Id, $"Quitó al usuario {user.Email}", before: AuditedUser.From(user));
         await db.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>What the change log keeps of a user: name, email and role only, never the Keycloak id or credentials.</summary>
+    private sealed record AuditedUser(string Name, string Email, string Role)
+    {
+        public static AuditedUser From(CompanyUser user) => new(user.Name, user.Email, Roles.Dispatcher);
     }
 
     private Task<bool> ClientExistsAsync(Guid clientId, CancellationToken cancellationToken) =>

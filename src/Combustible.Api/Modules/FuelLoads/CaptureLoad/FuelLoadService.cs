@@ -4,6 +4,7 @@ using Combustible.Api.Common.Auth;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Common.Time;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
@@ -29,6 +30,7 @@ public class FuelLoadService(
     TicketControlsEvaluator ticketControls,
     FuelLoadListService loadList,
     ICurrentUser currentUser,
+    AuditLogService auditLog,
     TimeProvider timeProvider)
 {
     private const int MaxCardNumberLength = 50;
@@ -288,6 +290,17 @@ public class FuelLoadService(
             }
         }
 
+        var oldPlate = oldVehicleId is { } previousId
+            ? await db.Set<Vehicle>().AsNoTracking().Where(v => v.Id == previousId).Select(v => v.Plate).FirstOrDefaultAsync(cancellationToken)
+            : null;
+        auditLog.Record(
+            load.CompanyId,
+            AuditAction.Corrected,
+            nameof(FuelLoad),
+            load.Id,
+            "Corrigió el vehículo de la carga",
+            new { VehicleId = oldVehicleId, VehiclePlate = oldPlate },
+            new { VehicleId = newVehicleId, VehiclePlate = resolution.VehiclePlate });
         await db.SaveChangesAsync(cancellationToken);
         if (load.TicketUuid is not null)
         {
