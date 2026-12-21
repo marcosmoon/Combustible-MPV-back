@@ -310,6 +310,79 @@ public class RoutePlanningTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(["driverId", "routeId", "vehicleId"], (await ErrorsAsync(create)).Keys.Order());
     }
 
+    [Fact]
+    public async Task Import_CreatesTheAssignmentsAndIsIdempotent()
+    {
+        await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Post, "/api/routes", "Puebla"));
+        await SendAsync(HttpMethod.Post, "/api/drivers", companyA, new { corporateUserId = "user-ana" });
+        var rows = new[] { new { date = "2026-12-21", driver = "ana", plate = "aaa-111", route = "PUEBLA" } };
+
+        var first = await ReadAsync<ImportAssignmentsResponse>(await SendAsync(HttpMethod.Post, "/api/assignments/batch", companyA, new { rows }));
+        var second = await ReadAsync<ImportAssignmentsResponse>(await SendAsync(HttpMethod.Post, "/api/assignments/batch", companyA, new { rows }));
+
+        Assert.Equal((1, 1, 0), (first.Imported, first.Created, first.Updated));
+        Assert.Equal((1, 0, 1), (second.Imported, second.Created, second.Updated));
+        Assert.Equal(1, (await ReadAsync<PagedResponse<AssignmentResponse>>(await SendAsync(HttpMethod.Get, "/api/assignments", companyA))).Total);
+    }
+
+    [Fact]
+    public async Task Import_ReportsTheErrorsByRowAndKeepsTheValidOnes()
+    {
+        await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Post, "/api/routes", "Puebla"));
+        await SendAsync(HttpMethod.Post, "/api/drivers", companyA, new { corporateUserId = "user-ana" });
+        await SendAsync(HttpMethod.Post, "/api/drivers", companyA, new { corporateUserId = "user-beto" });
+
+        var response = await ReadAsync<ImportAssignmentsResponse>(await SendAsync(HttpMethod.Post, "/api/assignments/batch", companyA, new
+        {
+            rows = new object[]
+            {
+                new { date = "2026-12-21", driver = "Ana", plate = "AAA-111", route = "Puebla" },
+                new { date = "2026-12-21", driver = "Nadie", plate = "AAA-111", route = "Puebla" },
+                new { date = "2026-12-21", driver = "Beto", plate = "ZZZ-999", route = "Puebla" },
+                new { date = "2026-12-21", driver = "Beto", plate = "AAA-111", route = "Puebla" },
+                new { date = "2026-12-21", driver = "Beto", plate = "AAA-111", route = "Nunca" },
+            },
+        }));
+
+        Assert.Equal(1, response.Imported);
+        Assert.Equal([2, 3, 4, 5], response.Errors.Select(e => e.Row));
+        Assert.Contains("conductor", response.Errors[0].Message);
+        Assert.Contains("vehículo", response.Errors[1].Message);
+        Assert.Contains(AssignmentService.VehicleTakenMessage, response.Errors[2].Message);
+        Assert.Contains("ruta", response.Errors[3].Message);
+    }
+
+    [Fact]
+    public async Task Import_WithoutRowsOrOverTheLimit_ReturnsBadRequest()
+    {
+        var empty = await SendAsync(HttpMethod.Post, "/api/assignments/batch", companyA, new { rows = Array.Empty<object>() });
+        var tooMany = await SendAsync(HttpMethod.Post, "/api/assignments/batch", companyA, new
+        {
+            rows = Enumerable.Range(0, AssignmentImportService.MaxRows + 1)
+                .Select(_ => new { date = "2026-12-21", driver = "Ana", plate = "AAA-111", route = "Puebla" })
+                .ToArray(),
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+    }
+
+    [Fact]
+    public async Task Import_IsIsolatedByCompany()
+    {
+        await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Post, "/api/routes", "Puebla"));
+        await SendAsync(HttpMethod.Post, "/api/drivers", companyA, new { corporateUserId = "user-ana" });
+
+        var response = await ReadAsync<ImportAssignmentsResponse>(await SendAsync(HttpMethod.Post, "/api/assignments/batch", companyB, new
+        {
+            rows = new[] { new { date = "2026-12-21", driver = "Ana", plate = "AAA-111", route = "Puebla" } },
+        }));
+
+        Assert.Equal(0, response.Imported);
+        Assert.Single(response.Errors);
+        Assert.Empty((await ReadAsync<PagedResponse<AssignmentResponse>>(await SendAsync(HttpMethod.Get, "/api/assignments", companyA))).Items);
+    }
+
     private async Task<AssignmentResponse> CreateAssignmentAsync()
     {
         var route = await ReadAsync<RouteResponse>(await SaveRouteAsync(HttpMethod.Post, "/api/routes", "Puebla"));
