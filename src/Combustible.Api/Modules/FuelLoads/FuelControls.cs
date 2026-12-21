@@ -84,6 +84,13 @@ public static class FuelControls
     public const string TicketAmountFormula = "|monto del ticket − monto de la carga| ÷ monto de la carga > tolerancia";
     public const string TicketDeadlineFormula = "sin ticket después de la fecha de la carga + plazo de comprobación";
     public const decimal MinimumDaysForDistance = 0.25m;
+    // Names of the values the estimated loss reads back from the saved checks.
+    public const string LitersName = "Litros cargados";
+    public const string TankName = "Capacidad del tanque";
+    public const string TicketPriceName = "Precio del ticket";
+    public const string DayLitersName = "Litros cargados del día";
+    public const string LimitName = "Límite";
+
     public const string TankFormula = "litros > capacidad del tanque";
     public const string PriceFormula = "precio por litro > referencia × (1 + tolerancia)";
     public const string ExpectedConsumptionFormula = "litros del día > litros esperados × (1 + tolerancia)";
@@ -270,8 +277,8 @@ public static class FuelControls
         // Direct comparison, no tolerance: any liter above the tank is an alert.
         IReadOnlyList<LoadCheckValue> values =
         [
-            new("Litros cargados", input.Liters, "L", LoadCheckValueOrigin.Calculated),
-            new("Capacidad del tanque", tank, "L", tankOrigin),
+            new(LitersName, input.Liters, "L", LoadCheckValueOrigin.Calculated),
+            new(TankName, tank, "L", tankOrigin),
         ];
         return input.Liters > tank
             ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Critical, null, TankFormula, values)
@@ -295,10 +302,10 @@ public static class FuelControls
         var limit = Math.Round(reference * (1 + input.PriceTolerancePercent / 100m), 3, MidpointRounding.AwayFromZero);
         IReadOnlyList<LoadCheckValue> values =
         [
-            new("Precio del ticket", input.PricePerLiter, "MXN/L", LoadCheckValueOrigin.Ticket),
+            new(TicketPriceName, input.PricePerLiter, "MXN/L", LoadCheckValueOrigin.Ticket),
             new("Precio de referencia", reference, "MXN/L", referenceOrigin),
             new("Tolerancia de precio", input.PriceTolerancePercent, "%", LoadCheckValueOrigin.ClientSettings),
-            new("Límite", limit, "MXN/L", LoadCheckValueOrigin.Calculated),
+            new(LimitName, limit, "MXN/L", LoadCheckValueOrigin.Calculated),
         ];
         return input.PricePerLiter > limit
             ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, PriceFormula, values)
@@ -333,13 +340,13 @@ public static class FuelControls
         var limit = Math.Round(expected * (1 + input.PerformanceTolerancePercent / 100m), 2, MidpointRounding.AwayFromZero);
         IReadOnlyList<LoadCheckValue> values =
         [
-            new("Litros cargados del día", input.GroupLiters, "L", LoadCheckValueOrigin.Calculated),
+            new(DayLitersName, input.GroupLiters, "L", LoadCheckValueOrigin.Calculated),
             new("Días desde la carga anterior", days, "días", LoadCheckValueOrigin.Calculated),
             new("Km por día", kmPerDay, "km/día", kmPerDayOrigin),
             new("Rendimiento", kmPerLiter, "km/L", kmPerLiterOrigin),
             new("Litros esperados", expected, "L", LoadCheckValueOrigin.Calculated),
             new("Tolerancia de rendimiento", input.PerformanceTolerancePercent, "%", LoadCheckValueOrigin.ClientSettings),
-            new("Límite", limit, "L", LoadCheckValueOrigin.Calculated),
+            new(LimitName, limit, "L", LoadCheckValueOrigin.Calculated),
         ];
         return input.GroupLiters > limit
             ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, ExpectedConsumptionFormula, values)

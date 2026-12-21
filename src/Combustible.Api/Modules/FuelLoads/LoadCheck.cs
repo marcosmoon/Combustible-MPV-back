@@ -60,6 +60,17 @@ public enum AlertReviewStatus
     Reviewed,
 }
 
+/// <summary>
+/// Why a dispatcher closed an alert. <c>ConfirmedDeviation</c> is a real problem (it keeps counting as loss and as a hit of
+/// the hypothesis); <c>Justified</c> and <c>DataError</c> take the alert out of the estimated loss.
+/// </summary>
+public enum AlertReviewReason
+{
+    ConfirmedDeviation,
+    Justified,
+    DataError,
+}
+
 /// <summary>The result of one control for one fuel load; an alert is a check whose result is <c>Alert</c>.</summary>
 public class LoadCheck
 {
@@ -90,6 +101,9 @@ public class LoadCheck
     /// <summary><c>Open</c> until a dispatcher reviews the alert; always <c>Open</c> when the result is not <c>Alert</c>.</summary>
     public AlertReviewStatus ReviewStatus { get; private set; }
 
+    /// <summary>Set exactly when the alert is <c>Reviewed</c>.</summary>
+    public AlertReviewReason? ReviewReason { get; private set; }
+
     public string? ReviewNote { get; private set; }
 
     public DateTimeOffset? ReviewedAt { get; private set; }
@@ -113,9 +127,10 @@ public class LoadCheck
         }
     }
 
-    public void MarkReviewed(string note, string reviewedBy, DateTimeOffset reviewedAt)
+    public void MarkReviewed(AlertReviewReason reason, string note, string reviewedBy, DateTimeOffset reviewedAt)
     {
         ReviewStatus = AlertReviewStatus.Reviewed;
+        ReviewReason = reason;
         ReviewNote = note;
         ReviewedBy = reviewedBy;
         ReviewedAt = reviewedAt;
@@ -124,6 +139,7 @@ public class LoadCheck
     public void Reopen()
     {
         ReviewStatus = AlertReviewStatus.Open;
+        ReviewReason = null;
         ReviewNote = null;
         ReviewedBy = null;
         ReviewedAt = null;

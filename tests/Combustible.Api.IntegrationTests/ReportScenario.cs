@@ -154,7 +154,7 @@ public sealed class ReportScenario(ApiFactory factory)
                 };
                 if (seed.Reviewed)
                 {
-                    check.MarkReviewed("Justificada por el cliente", "seed", DateTimeOffset.UtcNow);
+                    check.MarkReviewed(AlertReviewReason.Justified, "Justificada por el cliente", "seed", DateTimeOffset.UtcNow);
                 }
 
                 db.Add(check);

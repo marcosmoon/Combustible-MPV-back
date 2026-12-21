@@ -15,6 +15,11 @@ public record DashboardResponse(
     int OpenAlertsCount,
     int OpenCriticalAlertsCount,
     int PendingTicketCount,
+    decimal EstimatedLossExcessLiters,
+    decimal EstimatedLossOverprice,
+    decimal EstimatedLossTotal,
+    int ReviewedAlertsCount,
+    int ConfirmedAlertsCount,
     IReadOnlyList<DailySpend> Daily,
     IReadOnlyList<VehicleRisk> VehicleRisk);
 

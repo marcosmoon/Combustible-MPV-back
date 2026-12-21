@@ -25,8 +25,8 @@ public class LoadCheckConfiguration : IEntityTypeConfiguration<LoadCheck>
                 "([Result] = 'Alert' AND [Severity] IS NOT NULL) OR ([Result] <> 'Alert' AND [Severity] IS NULL)");
             t.HasCheckConstraint(
                 "CK_LoadChecks_Review",
-                "([ReviewStatus] = 'Open' AND [ReviewNote] IS NULL AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL) "
-                + "OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewNote] IS NOT NULL AND LEN([ReviewNote]) > 0 "
+                "([ReviewStatus] = 'Open' AND [ReviewReason] IS NULL AND [ReviewNote] IS NULL AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL) "
+                + "OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewReason] IS NOT NULL AND [ReviewNote] IS NOT NULL AND LEN([ReviewNote]) > 0 "
                 + "AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL)");
         });
 
@@ -37,6 +37,7 @@ public class LoadCheckConfiguration : IEntityTypeConfiguration<LoadCheck>
         builder.Property(c => c.Reason).HasMaxLength(200);
         builder.Property(c => c.Formula).HasMaxLength(300);
         builder.Property(c => c.ReviewStatus).HasConversion<string>().HasMaxLength(10).HasDefaultValue(AlertReviewStatus.Open);
+        builder.Property(c => c.ReviewReason).HasConversion<string>().HasMaxLength(20);
         builder.Property(c => c.ReviewNote).HasMaxLength(500);
         builder.Property(c => c.ReviewedBy).HasMaxLength(100);
         builder.Property(c => c.Values)

@@ -19,4 +19,36 @@ public class AlertSummaryService(AppDbContext db)
          group c by new { l.VehicleId, l.LoadDate, c.Severity, c.ReviewStatus } into g
          select new AlertGroup(g.Key.VehicleId, g.Key.LoadDate, g.Key.Severity!.Value, g.Key.ReviewStatus, g.Count()))
         .ToListAsync(cancellationToken);
+
+    /// <summary>Rule D4 over the alerts of the range that are open or were closed as a confirmed deviation.</summary>
+    public async Task<EstimatedLoss> LossAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
+    {
+        var rows = await (from c in db.Set<LoadCheck>().AsNoTracking()
+                          join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
+                          where c.Result == LoadCheckResult.Alert
+                             && l.Authorization == LoadAuthorization.Authorized
+                             && l.LoadDate >= fromDate
+                             && l.LoadDate <= toDate
+                             && (c.Control == LoadControl.TankCapacity || c.Control == LoadControl.FuelPrice || c.Control == LoadControl.ExpectedConsumption)
+                             && (c.ReviewStatus == AlertReviewStatus.Open || c.ReviewReason == AlertReviewReason.ConfirmedDeviation)
+                          select new LossRow(c.Control, c.Values, l.Id, l.VehicleId, l.LoadDate, l.LoadTime, l.Liters, l.PricePerLiter))
+            .ToListAsync(cancellationToken);
+        return EstimatedLossCalculator.Compute(rows);
+    }
+
+    /// <summary>How many closed alerts were a real deviation, out of all the closed ones: the hits of the hypothesis.</summary>
+    public async Task<(int Reviewed, int Confirmed)> ReviewOutcomeAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
+    {
+        var counts = await (from c in db.Set<LoadCheck>().AsNoTracking()
+                            join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
+                            where c.Result == LoadCheckResult.Alert
+                               && c.ReviewStatus == AlertReviewStatus.Reviewed
+                               && l.Authorization == LoadAuthorization.Authorized
+                               && l.LoadDate >= fromDate
+                               && l.LoadDate <= toDate
+                            group c by c.ReviewReason into g
+                            select new { Reason = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return (counts.Sum(c => c.Count), counts.Where(c => c.Reason == AlertReviewReason.ConfirmedDeviation).Sum(c => c.Count));
+    }
 }
