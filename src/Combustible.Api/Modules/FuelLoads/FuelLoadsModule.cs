@@ -1,5 +1,6 @@
 using Combustible.Api.Modules.FuelLoads.CaptureLoad;
 using Combustible.Api.Modules.FuelLoads.ExpectedConsumption;
+using Combustible.Api.Modules.FuelLoads.ImportLoads;
 using Combustible.Api.Modules.FuelLoads.ListLoads;
 using Combustible.Api.Modules.FuelLoads.SequenceControls;
 using Combustible.Api.Modules.FuelLoads.TicketControls;
@@ -17,5 +18,6 @@ public static class FuelLoadsModule
             .AddSingleton<TicketDeadlineSweeper>()
             .AddHostedService<TicketDeadlineWorker>()
             .AddScoped<FuelLoadService>()
+            .AddScoped<FuelLoadImportService>()
             .AddScoped<FuelLoadListService>();
 }

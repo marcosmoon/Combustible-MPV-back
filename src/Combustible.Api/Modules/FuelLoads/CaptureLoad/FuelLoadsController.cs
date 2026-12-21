@@ -3,6 +3,7 @@ using Combustible.Api.Common.Csv;
 using Combustible.Api.Common.Paging;
 using Combustible.Api.Common.Results;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
+using Combustible.Api.Modules.FuelLoads.ImportLoads;
 using Combustible.Api.Modules.FuelLoads.ListLoads;
 using Combustible.Api.Modules.FuelLoads.TicketControls;
 
@@ -14,7 +15,7 @@ namespace Combustible.Api.Modules.FuelLoads.CaptureLoad;
 [ApiController]
 [Route("api/fuel-loads")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService service, FuelLoadListService listService, AttachTicketService attachTicketService)
+public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService service, FuelLoadListService listService, AttachTicketService attachTicketService, FuelLoadImportService importService)
     : CompanyScopedControllerBase(currentCompany, "sus cargas")
 {
     [HttpGet]
@@ -91,6 +92,36 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
         CaptureFuelLoadRequest request,
         CancellationToken cancellationToken) =>
         RunAsync(service.CaptureAsync, request, cancellationToken);
+
+    /// <summary>Imports a file of loads through the capture, row by row; see <see cref="FuelLoadImportService"/>.</summary>
+    [HttpPost("batch")]
+    public async Task<ActionResult<ImportFuelLoadsResponse>> Import(ImportFuelLoadsRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        try
+        {
+            var outcome = await importService.ImportAsync(request, companyId, cancellationToken);
+            return outcome.Status == OutcomeStatus.Ok
+                ? outcome.Value!
+                : ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+                {
+                    Title = "Hay datos inválidos.",
+                    Status = StatusCodes.Status400BadRequest,
+                });
+        }
+        catch (CorporateDirectoryUnavailableException)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Corporativa no disponible",
+                detail: "No se pudo consultar la corporativa. Las cargas anteriores a este error ya se guardaron; vuelve a importar el archivo para continuar.");
+        }
+    }
 
     /// <summary>Attaches the CFDI ticket of a load captured without one and re-evaluates its ticket controls.</summary>
     [HttpPut("{id:guid}/ticket")]
