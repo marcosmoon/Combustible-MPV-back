@@ -1,3 +1,4 @@
+using Combustible.Api.Modules.Dashboard.SpendReport;
 using Combustible.Api.Modules.Dashboard.Summary;
 using Combustible.Api.Modules.Dashboard.VehiclePerformance;
 
@@ -8,5 +9,6 @@ public static class DashboardModule
     public static IServiceCollection AddDashboardModule(this IServiceCollection services) =>
         services
             .AddScoped<DashboardService>()
-            .AddScoped<VehiclePerformanceService>();
+            .AddScoped<VehiclePerformanceService>()
+            .AddScoped<SpendReportService>();
 }
