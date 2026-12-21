@@ -1,5 +1,6 @@
 using Combustible.Api.Common.Auth;
 using Combustible.Api.Data;
+using Combustible.Api.Modules.AuditLog;
 using Combustible.Api.Modules.ClientsAndAccess.Corporate;
 using Combustible.Api.Modules.ClientsAndAccess.ReportPeriods;
 
@@ -12,6 +13,7 @@ public class ClientService(
     AppDbContext db,
     ICorporateDirectory directory,
     ICurrentUser currentUser,
+    AuditLogService auditLog,
     TimeProvider timeProvider)
 {
     public const string DuplicateMessage = "La empresa ya está activada.";
@@ -172,6 +174,7 @@ public class ClientService(
             return UpdateClientSettingsOutcome.NotFound();
         }
 
+        var before = SettingsValues.From(settings);
         settings.PerformanceTolerancePercent = RoundToStoredPrecision(request.PerformanceTolerancePercent!.Value);
         settings.PriceTolerancePercent = RoundToStoredPrecision(request.PriceTolerancePercent!.Value);
         settings.DefaultKmPerDay = RoundToStoredPrecision(request.DefaultKmPerDay!.Value);
@@ -193,9 +196,55 @@ public class ClientService(
             : settings.DeviationMarginPercent;
         settings.UpdatedAt = timeProvider.GetUtcNow();
         settings.UpdatedBy = currentUser.Name;
+        if (AuditDiff.Changes(before, SettingsValues.From(settings)) is { } changes)
+        {
+            auditLog.Record(clientId, AuditAction.Updated, nameof(ClientSettings), clientId, "Cambió las reglas de la empresa", changes.Before, changes.After);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
         return UpdateClientSettingsOutcome.Updated(ToSettingsResponse(client, settings));
+    }
+
+    /// <summary>The editable rules of a client, compared before and after an update to build the change log entry.</summary>
+    private sealed record SettingsValues(
+        decimal PerformanceTolerancePercent,
+        decimal PriceTolerancePercent,
+        decimal DefaultKmPerDay,
+        decimal SplittingWindowHours,
+        byte RestrictedHoursStart,
+        byte RestrictedHoursEnd,
+        decimal CapMarginPercent,
+        decimal DefaultDistanceKm,
+        int TicketDeadlineDays,
+        decimal TicketAmountTolerancePercent,
+        ControlMode IdentityMode,
+        ControlMode AmountCapMode,
+        ControlMode GpsMode,
+        ControlMode OdometerPhotoMode,
+        bool AllowTollRoads,
+        decimal? FixedPricePerLiter,
+        decimal DeviationMarginPercent)
+    {
+        public static SettingsValues From(ClientSettings settings) =>
+            new(
+                settings.PerformanceTolerancePercent,
+                settings.PriceTolerancePercent,
+                settings.DefaultKmPerDay,
+                settings.SplittingWindowHours,
+                settings.RestrictedHoursStart,
+                settings.RestrictedHoursEnd,
+                settings.CapMarginPercent,
+                settings.DefaultDistanceKm,
+                settings.TicketDeadlineDays,
+                settings.TicketAmountTolerancePercent,
+                settings.IdentityMode,
+                settings.AmountCapMode,
+                settings.GpsMode,
+                settings.OdometerPhotoMode,
+                settings.AllowTollRoads,
+                settings.FixedPricePerLiter,
+                settings.DeviationMarginPercent);
     }
 
     private static ClientSettingsResponse ToSettingsResponse(Client client, ClientSettings settings) =>
