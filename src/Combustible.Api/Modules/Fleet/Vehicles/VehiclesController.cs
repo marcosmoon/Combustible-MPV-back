@@ -10,7 +10,7 @@ namespace Combustible.Api.Modules.Fleet.Vehicles;
 [ApiController]
 [Route("api/vehicles")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class VehiclesController(CurrentCompany currentCompany, VehicleService service)
+public class VehiclesController(CurrentCompany currentCompany, VehicleService service, VehicleImportService importService)
     : CompanyScopedControllerBase(currentCompany, "sus vehículos")
 {
     [HttpGet]
@@ -34,6 +34,26 @@ public class VehiclesController(CurrentCompany currentCompany, VehicleService se
     {
         var (_, problem) = await ResolveCompanyAsync(cancellationToken);
         return problem ?? ToActionResult(await service.GetAsync(id, cancellationToken));
+    }
+
+    /// <summary>Creates or updates vehicles by plate from a file; <c>apply: false</c> only previews the result.</summary>
+    [HttpPost("batch")]
+    public async Task<ActionResult<ImportVehiclesResponse>> Import(ImportVehiclesRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var outcome = await importService.ImportAsync(request, companyId, cancellationToken);
+        return outcome.Status == OutcomeStatus.Ok
+            ? outcome.Value!
+            : ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            });
     }
 
     [HttpPost]

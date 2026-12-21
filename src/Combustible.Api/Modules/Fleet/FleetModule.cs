@@ -12,6 +12,7 @@ public static class FleetModule
     public static IServiceCollection AddFleetModule(this IServiceCollection services)
     {
         services.AddScoped<VehicleService>();
+        services.AddScoped<VehicleImportService>();
         services.AddScoped<VehicleSpecsService>();
         services.AddScoped<DriverService>();
         services.AddScoped<DriverLookup>();
