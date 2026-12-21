@@ -20,6 +20,8 @@ public class FleetRouteConfiguration : IEntityTypeConfiguration<FleetRoute>
         builder.Property(r => r.Id).ValueGeneratedNever();
         builder.Property(r => r.Name).IsRequired().HasMaxLength(100);
         builder.Property(r => r.DistanceKm).HasPrecision(8, 2);
+        builder.Property(r => r.DistanceSource).HasConversion<string>().HasMaxLength(10);
+        builder.Property(r => r.TollAmount).HasPrecision(10, 2);
         builder.Property(r => r.CreatedBy).IsRequired().HasMaxLength(100);
         builder.Property(r => r.UpdatedBy).HasMaxLength(100);
 

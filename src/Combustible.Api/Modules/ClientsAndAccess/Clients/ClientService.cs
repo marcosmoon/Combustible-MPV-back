@@ -95,6 +95,8 @@ public class ClientService(
             AmountCapMode = ClientSettingsDefaults.AmountCapMode,
             GpsMode = ClientSettingsDefaults.GpsMode,
             OdometerPhotoMode = ClientSettingsDefaults.OdometerPhotoMode,
+            AllowTollRoads = ClientSettingsDefaults.AllowTollRoads,
+            DeviationMarginPercent = ClientSettingsDefaults.DeviationMarginPercent,
             CreatedAt = now,
             CreatedBy = currentUser.Name,
         };
@@ -138,7 +140,10 @@ public class ClientService(
                     settings.GpsMode,
                     settings.OdometerPhotoMode,
                     settings.UpdatedAt,
-                    settings.UpdatedBy))
+                    settings.UpdatedBy,
+            settings.AllowTollRoads,
+            settings.FixedPricePerLiter,
+            settings.DeviationMarginPercent))
             .SingleOrDefaultAsync(cancellationToken);
 
     public async Task<UpdateClientSettingsOutcome> UpdateSettingsAsync(
@@ -181,6 +186,11 @@ public class ClientService(
         settings.AmountCapMode = request.AmountCapMode!.Value;
         settings.GpsMode = request.GpsMode!.Value;
         settings.OdometerPhotoMode = request.OdometerPhotoMode!.Value;
+        settings.AllowTollRoads = request.AllowTollRoads ?? settings.AllowTollRoads;
+        settings.FixedPricePerLiter = request.FixedPricePerLiter is { } fixedPrice ? RoundToStoredPrecision(fixedPrice) : null;
+        settings.DeviationMarginPercent = request.DeviationMarginPercent is { } margin
+            ? RoundToStoredPrecision(margin)
+            : settings.DeviationMarginPercent;
         settings.UpdatedAt = timeProvider.GetUtcNow();
         settings.UpdatedBy = currentUser.Name;
         await db.SaveChangesAsync(cancellationToken);
@@ -207,7 +217,10 @@ public class ClientService(
             settings.GpsMode,
             settings.OdometerPhotoMode,
             settings.UpdatedAt,
-            settings.UpdatedBy);
+            settings.UpdatedBy,
+            settings.AllowTollRoads,
+            settings.FixedPricePerLiter,
+            settings.DeviationMarginPercent);
 
     private static Dictionary<string, string[]> ValidateSettings(UpdateClientSettingsRequest request)
     {
@@ -231,6 +244,16 @@ public class ClientService(
         CheckDefaultDistance(errors, request.DefaultDistanceKm);
         CheckTicketDeadlineDays(errors, request.TicketDeadlineDays);
         CheckTicketAmountTolerance(errors, request.TicketAmountTolerancePercent);
+        if (request.FixedPricePerLiter is { } price
+            && RoundToStoredPrecision(price) is <= 0 or > ClientSettingsDefaults.MaxFixedPricePerLiter)
+        {
+            errors["fixedPricePerLiter"] = ["El precio fijo del litro debe ser mayor que 0 y menor que 1,000."];
+        }
+
+        if (request.DeviationMarginPercent is { } deviation && RoundToStoredPrecision(deviation) is < 0 or > 100)
+        {
+            errors["deviationMarginPercent"] = ["El margen de desviación debe estar entre 0 y 100."];
+        }
         CheckMode(errors, "identityMode", request.IdentityMode, "identidad");
         CheckMode(errors, "amountCapMode", request.AmountCapMode, "monto tope");
         CheckMode(errors, "gpsMode", request.GpsMode, "presencia en la gasolinera");

@@ -6,6 +6,7 @@ using Combustible.Api.Modules.Alerts;
 using Combustible.Api.Modules.ClientsAndAccess;
 using Combustible.Api.Modules.Dashboard;
 using Combustible.Api.Modules.Fleet;
+using Combustible.Api.Modules.Fleet.RouteProvider;
 using Combustible.Api.Modules.FuelLoads;
 using Combustible.Api.Modules.SourceMonitoring;
 using Combustible.Api.Modules.StationsAndPrices;
@@ -29,6 +30,7 @@ builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(builder.Configur
 builder.Services.AddClientsAndAccessModule();
 builder.Services.AddVehicleReferenceModule();
 builder.Services.AddFleetModule();
+builder.Services.AddRouteProviderRateLimit();
 builder.Services.AddStationsAndPricesModule();
 builder.Services.AddFuelLoadsModule();
 builder.Services.AddAlertsModule();
@@ -52,6 +54,7 @@ else
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous();

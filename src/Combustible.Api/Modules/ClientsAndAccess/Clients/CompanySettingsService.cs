@@ -19,7 +19,10 @@ public sealed record CompanySettings(
     ControlMode IdentityMode,
     ControlMode AmountCapMode,
     ControlMode GpsMode,
-    ControlMode OdometerPhotoMode);
+    ControlMode OdometerPhotoMode,
+    bool AllowTollRoads,
+    decimal? FixedPricePerLiter,
+    decimal DeviationMarginPercent);
 
 /// <summary>Public read of the client parameters used by Fleet and FuelLoads.</summary>
 public class CompanySettingsService(AppDbContext db)
@@ -43,6 +46,9 @@ public class CompanySettingsService(AppDbContext db)
                 settings.IdentityMode,
                 settings.AmountCapMode,
                 settings.GpsMode,
-                settings.OdometerPhotoMode))
+                settings.OdometerPhotoMode,
+                settings.AllowTollRoads,
+                settings.FixedPricePerLiter,
+                settings.DeviationMarginPercent))
             .SingleAsync(cancellationToken);
 }
