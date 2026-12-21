@@ -10,7 +10,7 @@ namespace Combustible.Api.Modules.Fleet.Assignments;
 [ApiController]
 [Route("api/assignments")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class AssignmentsController(CurrentCompany currentCompany, AssignmentService service, AssignmentImportService importService)
+public class AssignmentsController(CurrentCompany currentCompany, AssignmentService service, AssignmentImportService importService, AssignmentWeekService weekService)
     : CompanyScopedControllerBase(currentCompany, "sus asignaciones")
 {
     [HttpGet]
@@ -30,6 +30,14 @@ public class AssignmentsController(CurrentCompany currentCompany, AssignmentServ
         }
 
         return Ok(await service.ListAsync(from, to, driverId, vehicleId, page, pageSize, cancellationToken));
+    }
+
+    /// <summary>The week (Monday to Sunday) that contains <paramref name="date"/>: every driver with one cell per day.</summary>
+    [HttpGet("week")]
+    public async Task<ActionResult<WeekResponse>> Week(DateOnly date, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        return problem is not null ? problem : Ok(await weekService.GetAsync(date, cancellationToken));
     }
 
     [HttpPost]
@@ -64,6 +72,29 @@ public class AssignmentsController(CurrentCompany currentCompany, AssignmentServ
     {
         var (_, problem) = await ResolveCompanyAsync(cancellationToken);
         return problem ?? ToActionResult(await service.UpdateAsync(id, request, cancellationToken));
+    }
+
+    /// <summary>Frees the cell of a trip that has no odometer reading yet.</summary>
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var outcome = await service.DeleteAsync(id, cancellationToken);
+        return outcome.Status switch
+        {
+            OutcomeStatus.Ok => NoContent(),
+            OutcomeStatus.NotFound => Problem(statusCode: StatusCodes.Status404NotFound, title: "Asignación no encontrada", detail: outcome.Message),
+            _ => ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            }),
+        };
     }
 
     [HttpPut("{id:guid}/odometer")]

@@ -20,6 +20,7 @@ public static class FleetModule
         services.AddScoped<RouteEstimator>();
         services.AddScoped<AssignmentService>();
         services.AddScoped<AssignmentImportService>();
+        services.AddScoped<AssignmentWeekService>();
         services.AddHttpClient<IRouteProvider, GoogleRouteProvider>(client => client.Timeout = TimeSpan.FromSeconds(15));
         return services;
     }
