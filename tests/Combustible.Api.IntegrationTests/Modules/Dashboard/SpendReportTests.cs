@@ -140,6 +140,30 @@ public class SpendReportTests(ApiFactory factory) : IAsyncLifetime
         Assert.StartsWith("ABC-123,500.00,20.00,1,25,0,0,0,0", lines[1]);
     }
 
+    [Fact]
+    public async Task Export_GroupedByDriver_UsesTheDriverHeaderAndNames()
+    {
+        var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
+        var ana = await scenario.CreateDriverAsync(scenario.CompanyA, "Ana Pérez", vehicle.Id);
+        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, amount: 500m, liters: 20m, driverId: ana);
+
+        var response = await scenario.Send(scenario.Superadmin, HttpMethod.Get, "/api/reports/spend/export?days=30&groupBy=driver", scenario.CompanyA.Id);
+        var lines = (await response.Content.ReadAsStringAsync()).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("Conductor,", lines[0]);
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith("Ana Pérez,500.00,20.00,1", lines[1]);
+    }
+
+    [Fact]
+    public async Task Export_WithInvalidFilters_ReturnsBadRequest()
+    {
+        var response = await scenario.Send(scenario.Superadmin, HttpMethod.Get, "/api/reports/spend/export?days=0&groupBy=route", scenario.CompanyA.Id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private async Task<SpendReportResponse> GetAsync(string query) =>
         await ReportScenario.ReadAsync<SpendReportResponse>(await scenario.Send(scenario.Superadmin, HttpMethod.Get, $"/api/reports/spend{query}", scenario.CompanyA.Id));
 
