@@ -429,7 +429,7 @@ public class FuelLoadService(
         ValidateMoment(request, errors);
 
         var pricePerLiter = request.PricePerLiter is { } rawPrice
-            ? Math.Round(rawPrice, 3, MidpointRounding.AwayFromZero)
+            ? RoundPrice(rawPrice)
             : (decimal?)null;
         if (pricePerLiter is null)
         {
@@ -509,7 +509,7 @@ public class FuelLoadService(
 
         if (request.Liters is { } rawLiters)
         {
-            var liters = Math.Round(rawLiters, 2, MidpointRounding.AwayFromZero);
+            var liters = RoundLiters(rawLiters);
             if (liters <= 0)
             {
                 errors.Add("liters", "Los litros deben ser mayores que cero.");
@@ -520,7 +520,7 @@ public class FuelLoadService(
             }
             else if (pricePerLiter is > 0 and <= MaxPricePerLiter)
             {
-                var derived = Math.Round(liters * pricePerLiter.Value, 2, MidpointRounding.AwayFromZero);
+                var derived = AmountOfLiters(liters, pricePerLiter.Value);
                 if (derived > MaxAmount)
                 {
                     errors.Add("liters", $"El importe resultante no puede exceder {MaxAmount.ToString("N2", CultureInfo.InvariantCulture)}.");
@@ -534,7 +534,7 @@ public class FuelLoadService(
             return (null, null);
         }
 
-        var amount = Math.Round(request.Amount!.Value, 2, MidpointRounding.AwayFromZero);
+        var amount = RoundAmount(request.Amount!.Value);
         if (amount <= 0)
         {
             errors.Add("amount", "El importe debe ser mayor que cero.");
@@ -562,6 +562,36 @@ public class FuelLoadService(
 
         return (null, null);
     }
+
+    /// <summary>
+    /// The amount the capture would store for a body: the captured amount, or liters times price per liter, rounded the same way.
+    /// <c>null</c> when the body does not give it (neither or both of liters/amount, or no price), which the capture rejects.
+    /// </summary>
+    public static decimal? AmountOf(decimal? liters, decimal? amount, decimal? pricePerLiter)
+    {
+        if ((liters is not null) == (amount is not null))
+        {
+            return null;
+        }
+
+        if (amount is { } captured)
+        {
+            return RoundAmount(captured);
+        }
+
+        return pricePerLiter is { } price
+            ? AmountOfLiters(RoundLiters(liters!.Value), RoundPrice(price))
+            : null;
+    }
+
+    private static decimal RoundPrice(decimal pricePerLiter) => Math.Round(pricePerLiter, 3, MidpointRounding.AwayFromZero);
+
+    private static decimal RoundAmount(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+
+    private static decimal RoundLiters(decimal liters) => Math.Round(liters, 2, MidpointRounding.AwayFromZero);
+
+    private static decimal AmountOfLiters(decimal roundedLiters, decimal roundedPricePerLiter) =>
+        RoundAmount(roundedLiters * roundedPricePerLiter);
 
     private static int? ValidateOdometer(int? odometer, Errors errors)
     {
