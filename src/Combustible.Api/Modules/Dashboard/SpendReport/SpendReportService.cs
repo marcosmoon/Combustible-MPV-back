@@ -16,6 +16,7 @@ public class SpendReportService(AppDbContext db, AlertSummaryService alertSummar
     public const string ByVehicle = "vehicle";
     public const string ByDriver = "driver";
     public const string Unassigned = "Sin asignar";
+    public const string DeletedRecord = "Registro eliminado";
 
     private sealed record Totals(Guid? Key, decimal Amount, decimal Liters, int Count);
 
@@ -78,10 +79,13 @@ public class SpendReportService(AppDbContext db, AlertSummaryService alertSummar
         return totals.Select(t => ToItem(t, names, AlertScoring.CountsOfDriver(alerts, t.Key))).ToList();
     }
 
+    private static string NameOf(Guid? key, Dictionary<Guid, string> names) =>
+        key is not { } id ? Unassigned : names.GetValueOrDefault(id, DeletedRecord);
+
     private static SpendReportItem ToItem(Totals t, Dictionary<Guid, string> names, VehicleAlertCounts counts) =>
         new(
             t.Key,
-            t.Key is { } id && names.TryGetValue(id, out var name) ? name : Unassigned,
+            NameOf(t.Key, names),
             t.Amount,
             t.Liters,
             t.Count,
