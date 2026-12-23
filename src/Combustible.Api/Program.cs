@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 
 using Combustible.Api.Common.Auth;
+using Combustible.Api.Common.Health;
 using Combustible.Api.Data;
 using Combustible.Api.Modules.Alerts;
 using Combustible.Api.Modules.AuditLog;
@@ -26,7 +27,9 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddKeycloakAuthentication(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database")
+    .AddCheck<SourcesHealthCheck>("external-sources");
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddAuditLogModule();
 builder.Services.AddClientsAndAccessModule();
