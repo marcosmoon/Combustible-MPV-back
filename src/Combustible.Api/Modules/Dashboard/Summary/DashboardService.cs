@@ -19,14 +19,10 @@ public class DashboardService(AppDbContext db, AlertSummaryService alertSummary,
     {
         if (days is < 1 or > MaxDays)
         {
-            return Outcome<DashboardResponse>.Invalid(new Dictionary<string, string[]>
-            {
-                ["days"] = [$"Los días deben estar entre 1 y {MaxDays}."],
-            });
+            return Outcome<DashboardResponse>.Invalid(InvalidDays());
         }
 
-        var to = MexicoTime.Today(timeProvider);
-        var from = to.AddDays(1 - days);
+        var (from, to) = Range(days);
         var loads = db.Set<FuelLoad>().AsNoTracking().Where(l => l.LoadDate >= from && l.LoadDate <= to);
 
         var unauthorizedCount = await loads.CountAsync(l => l.Authorization == LoadAuthorization.Unauthorized, cancellationToken);
@@ -76,6 +72,49 @@ public class DashboardService(AppDbContext db, AlertSummaryService alertSummary,
             confirmed,
             daily,
             await VehicleRiskAsync(alerts, perVehicle.ToDictionary(v => v.VehicleId, v => v.Count), cancellationToken)));
+    }
+
+    /// <summary>The loads behind the estimated loss of the same period, newest first.</summary>
+    public async Task<Outcome<IReadOnlyList<LossDetail>>> LossDetailAsync(int days, CancellationToken cancellationToken)
+    {
+        if (days is < 1 or > MaxDays)
+        {
+            return Outcome<IReadOnlyList<LossDetail>>.Invalid(InvalidDays());
+        }
+
+        var (from, to) = Range(days);
+        var losses = (await alertSummary.LossByLoadAsync(from, to, cancellationToken)).ToDictionary(l => l.LoadId);
+        var loadIds = losses.Keys.ToList();
+        // Left joins: a load can have no vehicle or driver, and both keep their loads after being deactivated.
+        var loads = await (from l in db.Set<FuelLoad>().AsNoTracking()
+                           where loadIds.Contains(l.Id)
+                           join v in db.Set<Vehicle>() on l.VehicleId equals v.Id into vehicles
+                           from v in vehicles.DefaultIfEmpty()
+                           join d in db.Set<Driver>() on l.DriverId equals d.Id into drivers
+                           from d in drivers.DefaultIfEmpty()
+                           select new { l.Id, l.LoadDate, l.LoadTime, Plate = v == null ? null : v.Plate, Driver = d == null ? null : d.Name })
+            .ToListAsync(cancellationToken);
+
+        return Outcome<IReadOnlyList<LossDetail>>.Ok(loads
+            .OrderByDescending(l => l.LoadDate)
+            .ThenByDescending(l => l.LoadTime)
+            .Select(l =>
+            {
+                var loss = losses[l.Id];
+                return new LossDetail(l.LoadDate, l.LoadTime, l.Plate, l.Driver, loss.ExcessLiters, loss.ExcessLitersAmount, loss.OverpriceAmount, loss.Total);
+            })
+            .ToList());
+    }
+
+    private static Dictionary<string, string[]> InvalidDays() => new()
+    {
+        ["days"] = [$"Los días deben estar entre 1 y {MaxDays}."],
+    };
+
+    private (DateOnly From, DateOnly To) Range(int days)
+    {
+        var to = MexicoTime.Today(timeProvider);
+        return (to.AddDays(1 - days), to);
     }
 
     private async Task<List<VehicleRisk>> VehicleRiskAsync(

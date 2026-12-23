@@ -8,6 +8,12 @@ public record EstimatedLoss(decimal ExcessLitersAmount, decimal OverpriceAmount)
     public decimal Total => ExcessLitersAmount + OverpriceAmount;
 }
 
+/// <summary>What one load adds to the estimated loss, already rounded to cents.</summary>
+public record LoadLoss(Guid LoadId, decimal ExcessLiters, decimal ExcessLitersAmount, decimal OverpriceAmount)
+{
+    public decimal Total => ExcessLitersAmount + OverpriceAmount;
+}
+
 /// <summary>One alert that may count as loss, with the load it belongs to.</summary>
 public record LossRow(
     LoadControl Control,
@@ -27,6 +33,13 @@ public record LossRow(
 public static class EstimatedLossCalculator
 {
     public static EstimatedLoss Compute(IEnumerable<LossRow> rows)
+    {
+        var loads = ByLoad(rows);
+        return new EstimatedLoss(loads.Sum(l => l.ExcessLitersAmount), loads.Sum(l => l.OverpriceAmount));
+    }
+
+    /// <summary>The same rule load by load, leaving out the loads that add nothing.</summary>
+    public static IReadOnlyList<LoadLoss> ByLoad(IEnumerable<LossRow> rows)
     {
         var excessLiters = new Dictionary<Guid, (decimal Liters, decimal Price)>();
         var overprice = new Dictionary<Guid, decimal>();
@@ -58,10 +71,16 @@ public static class EstimatedLossCalculator
             }
         }
 
-        return new EstimatedLoss(
-            Math.Round(excessLiters.Values.Sum(e => e.Liters * e.Price), 2, MidpointRounding.AwayFromZero),
-            Math.Round(overprice.Values.Sum(), 2, MidpointRounding.AwayFromZero));
+        return excessLiters.Keys.Union(overprice.Keys)
+            .Select(loadId =>
+            {
+                var excess = excessLiters.GetValueOrDefault(loadId);
+                return new LoadLoss(loadId, excess.Liters, Cents(excess.Liters * excess.Price), Cents(overprice.GetValueOrDefault(loadId)));
+            })
+            .ToList();
     }
+
+    private static decimal Cents(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
 
     private static void Keep(Dictionary<Guid, (decimal Liters, decimal Price)> excess, LossRow row, decimal liters)
     {

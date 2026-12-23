@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 
 using Combustible.Api.Modules.FuelLoads;
@@ -75,7 +76,31 @@ public class ExportTests(ApiFactory factory) : IAsyncLifetime
         Assert.StartsWith("ABC-123,Sí,", lines[1]);
     }
 
+    [Fact]
+    public async Task Loss_ExportsTheLoadsBehindTheDashboardAmountAndNotTheOtherCompanys()
+    {
+        var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
+        var vehicleB = await scenario.CreateVehicleAsync(scenario.CompanyB, "BBB-222");
+        var tank = SeedCheck.Alert(LoadControl.TankCapacity, LoadCheckSeverity.Critical) with
+        {
+            Values = [(FuelControls.LitersName, 60m), (FuelControls.TankName, 50m)],
+        };
+        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, amount: 1_500m, liters: 60m, checks: [tank]);
+        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, checks: [SeedCheck.Passed(LoadControl.TankCapacity)]);
+        await scenario.SeedLoadAsync(scenario.CompanyB, vehicleB.Id, Today, amount: 1_500m, liters: 60m, checks: [tank]);
+
+        var (response, lines) = await GetAsync(scenario.CompanyA.Id, "/api/dashboard/loss/export?days=30");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("Fecha,Hora,Placa,Conductor,Litros de exceso", lines[0]);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("ABC-123", lines[1]);
+        var cells = lines[1].Split(',');
+        Assert.Equal([10m, 250m, 0m, 250m], cells[4..].Select(c => decimal.Parse(c, CultureInfo.InvariantCulture)));
+    }
+
     [Theory]
+    [InlineData("/api/dashboard/loss/export?days=0", HttpStatusCode.BadRequest)]
     [InlineData("/api/fuel-loads/export?vehicleId=00000000-0000-0000-0000-000000000001", HttpStatusCode.NotFound)]
     [InlineData("/api/alerts/export?from=2026-12-31&to=2026-01-01", HttpStatusCode.BadRequest)]
     [InlineData("/api/vehicles/performance/export?days=0", HttpStatusCode.BadRequest)]

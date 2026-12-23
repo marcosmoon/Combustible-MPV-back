@@ -36,3 +36,14 @@ public record VehicleRisk(
     int MediumCount,
     int LowCount,
     int LoadsCount);
+
+/// <summary>A load that adds to the estimated loss, for the export.</summary>
+public record LossDetail(
+    DateOnly LoadDate,
+    TimeOnly LoadTime,
+    string? VehiclePlate,
+    string? DriverName,
+    decimal ExcessLiters,
+    decimal ExcessLitersAmount,
+    decimal OverpriceAmount,
+    decimal Total);

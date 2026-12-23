@@ -149,7 +149,8 @@ public sealed class ReportScenario(ApiFactory factory)
                     Severity = seed.Result == LoadCheckResult.Alert ? seed.Severity : null,
                     Reason = seed.Result == LoadCheckResult.NotEvaluated ? "Sin datos." : null,
                     Formula = "fórmula de prueba",
-                    Values = [new LoadCheckValue("Valor", 1m, "u", LoadCheckValueOrigin.Calculated)],
+                    Values = seed.Values?.Select(v => new LoadCheckValue(v.Name, v.Value, "u", LoadCheckValueOrigin.Calculated)).ToList()
+                        ?? [new LoadCheckValue("Valor", 1m, "u", LoadCheckValueOrigin.Calculated)],
                     CreatedAt = load.CreatedAt,
                 };
                 if (seed.Reviewed)
@@ -230,7 +231,7 @@ public sealed class ReportScenario(ApiFactory factory)
 }
 
 /// <summary>A check to seed on a load; <c>Severity</c> only applies to alerts.</summary>
-public record SeedCheck(LoadControl Control, LoadCheckResult Result, LoadCheckSeverity? Severity = null, bool Reviewed = false, Guid? Id = null)
+public record SeedCheck(LoadControl Control, LoadCheckResult Result, LoadCheckSeverity? Severity = null, bool Reviewed = false, Guid? Id = null, (string Name, decimal Value)[]? Values = null)
 {
     public static SeedCheck Alert(LoadControl control, LoadCheckSeverity severity, bool reviewed = false, Guid? id = null) =>
         new(control, LoadCheckResult.Alert, severity, reviewed, id);
