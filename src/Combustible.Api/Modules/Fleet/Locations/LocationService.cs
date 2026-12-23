@@ -98,6 +98,51 @@ public class LocationService(AppDbContext db, ICurrentUser currentUser, TimeProv
         return await SaveAsync(location, Outcome<LocationResponse>.Created, cancellationToken);
     }
 
+    /// <summary>
+    /// Returns the location of a searched place, creating it the first time, so users never have to register
+    /// locations before building a route.
+    /// </summary>
+    public async Task<Outcome<LocationResponse>> UsePlaceAsync(
+        SaveLocationRequest request,
+        Guid companyId,
+        CancellationToken cancellationToken)
+    {
+        var placeId = request.PlaceId?.Trim();
+        if (string.IsNullOrEmpty(placeId) || request.Latitude is null || request.Longitude is null)
+        {
+            return Outcome<LocationResponse>.Invalid(new Dictionary<string, string[]>
+            {
+                ["placeId"] = ["Elige un lugar de los resultados."],
+            });
+        }
+
+        var existing = await db.Set<Location>().AsNoTracking()
+            .Where(l => l.PlaceId == placeId)
+            .OrderByDescending(l => l.IsActive)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is not null)
+        {
+            return existing.IsActive
+                ? Outcome<LocationResponse>.Ok(ToResponse(existing))
+                : await SetStatusAsync(existing.Id, new SetLocationStatusRequest(true), cancellationToken);
+        }
+
+        var states = await ListStatesAsync(cancellationToken);
+        var state = states.FirstOrDefault(s => request.State is { } given
+            && given.StartsWith(s, StringComparison.OrdinalIgnoreCase));
+        var name = Cut(request.Name?.Trim() ?? string.Empty, MaxNameLength);
+        for (var i = 2; await NameExistsAsync(name, excludedId: null, cancellationToken); i++)
+        {
+            var suffix = $" ({i})";
+            name = Cut(request.Name!.Trim(), MaxNameLength - suffix.Length) + suffix;
+        }
+
+        var address = request.Address is { } text ? Cut(text, MaxAddressLength) : null;
+        return await CreateAsync(request with { Name = name, State = state, Address = address }, companyId, cancellationToken);
+    }
+
+    private static string Cut(string value, int length) => value.Length > length ? value[..length] : value;
+
     public async Task<Outcome<LocationResponse>> UpdateAsync(
         Guid id,
         SaveLocationRequest request,

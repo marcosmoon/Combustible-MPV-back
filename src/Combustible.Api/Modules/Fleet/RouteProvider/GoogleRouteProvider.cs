@@ -24,7 +24,7 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
     {
         using var document = await PostAsync(
             SearchUrl,
-            "places.id,places.displayName,places.formattedAddress,places.location",
+            "places.id,places.displayName,places.formattedAddress,places.location,places.addressComponents",
             new { textQuery = query, languageCode = "es", regionCode = "MX" },
             cancellationToken);
 
@@ -45,9 +45,19 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
                 place.TryGetProperty("displayName", out var name) ? name.GetProperty("text").GetString()! : query,
                 place.TryGetProperty("formattedAddress", out var address) ? address.GetString() : null,
                 Math.Round(place.GetProperty("location").GetProperty("latitude").GetDecimal(), 6),
-                Math.Round(place.GetProperty("location").GetProperty("longitude").GetDecimal(), 6)))
+                Math.Round(place.GetProperty("location").GetProperty("longitude").GetDecimal(), 6),
+                State(place)))
             .ToList();
     }
+
+    private static string? State(JsonElement place) =>
+        place.TryGetProperty("addressComponents", out var components)
+            ? components.EnumerateArray()
+                .Where(c => c.TryGetProperty("types", out var types)
+                    && types.EnumerateArray().Any(t => t.GetString() == "administrative_area_level_1"))
+                .Select(c => c.GetProperty("longText").GetString())
+                .FirstOrDefault()
+            : null;
 
     public async Task<IReadOnlyList<ProviderLeg>> ComputeAsync(
         IReadOnlyList<GeoPoint> points,
@@ -56,7 +66,7 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
     {
         using var document = await PostAsync(
             RoutesUrl,
-            "routes.legs.distanceMeters,routes.legs.duration,routes.legs.travelAdvisory.tollInfo",
+            "routes.legs.distanceMeters,routes.legs.duration,routes.legs.travelAdvisory.tollInfo,routes.legs.polyline.encodedPolyline",
             new
             {
                 origin = Waypoint(points[0]),
@@ -69,6 +79,31 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
             cancellationToken);
 
         return Parse(() => ToLegs(document.RootElement, points.Count - 1));
+    }
+
+    public async Task<IReadOnlyList<ProviderLeg>> ComputeAlternativesAsync(
+        GeoPoint from,
+        GeoPoint to,
+        bool avoidTolls,
+        CancellationToken cancellationToken)
+    {
+        using var document = await PostAsync(
+            RoutesUrl,
+            "routes.legs.distanceMeters,routes.legs.duration,routes.legs.travelAdvisory.tollInfo,routes.legs.polyline.encodedPolyline",
+            new
+            {
+                origin = Waypoint(from),
+                destination = Waypoint(to),
+                travelMode = "DRIVE",
+                computeAlternativeRoutes = true,
+                extraComputations = new[] { "TOLLS" },
+                routeModifiers = new { avoidTolls },
+            },
+            cancellationToken);
+
+        return Parse(() => document.RootElement.TryGetProperty("routes", out var routes) && routes.GetArrayLength() > 0
+            ? routes.EnumerateArray().Select(r => ToLeg(r.GetProperty("legs")[0])).ToList()
+            : throw new RouteProviderException(NoRouteMessage));
     }
 
     private static IReadOnlyList<ProviderLeg> ToLegs(JsonElement root, int expected)
@@ -92,8 +127,13 @@ public class GoogleRouteProvider(HttpClient http, IConfiguration configuration, 
         var seconds = leg.TryGetProperty("duration", out var duration)
             ? decimal.Parse(duration.GetString()!.TrimEnd('s'), CultureInfo.InvariantCulture)
             : 0m;
-        return new ProviderLeg(Math.Round(meters / 1000m, 2), (int)Math.Ceiling(seconds / 60m), Toll(leg));
+        return new ProviderLeg(Math.Round(meters / 1000m, 2), (int)Math.Ceiling(seconds / 60m), Toll(leg), Polyline(leg));
     }
+
+    private static string? Polyline(JsonElement leg) =>
+        leg.TryGetProperty("polyline", out var line) && line.TryGetProperty("encodedPolyline", out var encoded)
+            ? encoded.GetString()
+            : null;
 
     private static decimal? Toll(JsonElement leg)
     {

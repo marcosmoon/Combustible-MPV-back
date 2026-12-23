@@ -239,13 +239,15 @@ public class RouteService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             && route.AvoidedTolls == avoidTolls
             && legs.Count == path.Count - 1
             // An edited location may have new coordinates.
+            // Choosing another way of a leg asks the provider again.
+            && legs.Select((leg, i) => data.LegDistances.ElementAtOrDefault(i) is not { } km || km == leg.DistanceKm).All(same => same)
             && path.All(l => l.UpdatedAt is null || l.UpdatedAt <= route.CalculatedAt)
             && legs.Select((leg, i) => leg.FromLocationId == path[i].Id && leg.ToLocationId == path[i + 1].Id).All(same => same))
         {
             return legs.Select(l => new CalculatedLeg(l.DistanceKm, l.Minutes, l.TollAmount, l.TollSource)).ToList();
         }
 
-        var (calculated, message) = await estimator.CalculateAsync(path, avoidTolls, cancellationToken);
+        var (calculated, message) = await estimator.CalculateAsync(path, avoidTolls, data.LegDistances, cancellationToken);
         if (calculated is null)
         {
             errors.Add("calculate", message!);
@@ -522,7 +524,8 @@ public class RouteService(AppDbContext db, ICurrentUser currentUser, TimeProvide
             request.EstimatedMinutes,
             stops,
             request.Calculate,
-            request.LegTolls ?? []);
+            request.LegTolls ?? [],
+            request.LegDistancesKm ?? []);
         return errors;
     }
 
@@ -546,7 +549,8 @@ public class RouteService(AppDbContext db, ICurrentUser currentUser, TimeProvide
         int? EstimatedMinutes,
         IReadOnlyList<StopData> Stops,
         bool Calculate,
-        IReadOnlyList<decimal?> LegTolls);
+        IReadOnlyList<decimal?> LegTolls,
+        IReadOnlyList<decimal?> LegDistances);
 
     private sealed record StopData(Guid LocationId, bool Overnight);
 

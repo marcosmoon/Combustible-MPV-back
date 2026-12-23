@@ -42,6 +42,17 @@ public sealed class FakeRouteProvider : IRouteProvider
             Enumerable.Range(0, points.Count - 1).Select(_ => new ProviderLeg(LegKm, 60, LegToll)).ToList());
     }
 
+    /// <summary>The usual way and one 20 km longer without tolls.</summary>
+    public Task<IReadOnlyList<ProviderLeg>> ComputeAlternativesAsync(
+        GeoPoint from,
+        GeoPoint to,
+        bool avoidTolls,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfUnavailable();
+        return Task.FromResult<IReadOnlyList<ProviderLeg>>([new ProviderLeg(LegKm, 60, LegToll), new ProviderLeg(LegKm + 20, 80, 0m)]);
+    }
+
     private void ThrowIfUnavailable()
     {
         if (Unavailable)

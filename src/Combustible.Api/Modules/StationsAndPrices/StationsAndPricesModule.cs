@@ -12,5 +12,6 @@ public static class StationsAndPricesModule
             .AddScoped<CnePriceImporter>()
             .AddScoped<ReferencePriceCalculator>()
             .AddScoped<PriceLookup>()
+            .AddScoped<RouteStationLookup>()
             .AddScoped<ManualStationService>();
 }
