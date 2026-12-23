@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222234622_AddFuelStationCoordinatesIndex";
+    public override string LastMigrationId => "20261223061923_AddFuelLoadRelease";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -803,6 +803,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("PricePerLiter")
                     .HasPrecision(9, 3)
                     .HasColumnType("decimal(9,3)");
+
+                b.Property<string>("ReleaseReason")
+                    .HasMaxLength(140)
+                    .HasColumnType("nvarchar(140)");
+
+                b.Property<DateTimeOffset?>("ReleasedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("ReleasedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
 
                 b.Property<decimal?>("RouteKm")
                     .HasPrecision(7, 2)
