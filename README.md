@@ -30,6 +30,34 @@ dotnet test --filter "FullyQualifiedName~FuelControls"
 > contextos (`AppDbContext` y `CorporateDbContext`, este último de solo lectura) y sin esa opción EF
 > responde "More than one DbContext was found".
 
+## Operación
+
+### Salud (`GET /health`, sin sesión)
+
+| Respuesta | Significa | Qué hacer |
+| --- | --- | --- |
+| `200 Healthy` | Todo bien. | Nada. |
+| `200 Degraded` | Una fuente programada falló o lleva 48 h sin datos. | Revisar el log y la pantalla «Fuentes externas». |
+| `503 Unhealthy` | No se puede conectar a la base. | Revisar SQL Server y la cadena de conexión. |
+
+El monitor del servidor debe avisar cuando la respuesta no sea `Healthy` (no basta el código 200).
+
+### Logs
+
+Con `ASPNETCORE_ENVIRONMENT=Production` salen en JSON por consola; en desarrollo, en texto.
+
+### Respaldos
+
+```powershell
+# Respaldo completo (no altera la cadena de respaldos del servidor)
+.\db\backup\backup-db.ps1
+
+# Probar que se puede restaurar: usa una base temporal y la borra al terminar
+.\db\backup\verify-restore.ps1 -BackupFile "C:\ruta\al\archivo.bak"
+```
+
+Falta programar el respaldo diario y definir dónde se guardan las copias (depende del hospedaje).
+
 ## Notas
 
 - Las pruebas de integración usan la base `CombustibleDB_Tests`, que crean y borran ellas mismas.
