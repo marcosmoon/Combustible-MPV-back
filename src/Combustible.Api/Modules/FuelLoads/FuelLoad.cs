@@ -32,6 +32,13 @@ public class FuelLoad
     /// <summary>The load is on a vehicle other than the one it was captured with.</summary>
     public bool VehicleCorrected => VehicleCorrectedAt is not null && VehicleId != OriginalVehicleId;
 
+    public DateTimeOffset? ReleasedAt { get; set; }
+
+    public string? ReleasedBy { get; set; }
+
+    /// <summary>Why an unauthorized load was released by hand; a released load stays authorized.</summary>
+    public string? ReleaseReason { get; set; }
+
     public Guid FuelStationId { get; init; }
 
     public DateOnly LoadDate { get; init; }

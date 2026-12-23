@@ -34,6 +34,7 @@ public class FuelLoadService(
     TimeProvider timeProvider)
 {
     private const int MaxCardNumberLength = 50;
+    private const int MaxReleaseReasonLength = 140;
     private const decimal MaxAmount = 9_999_999_999.99m;
     private const decimal MaxPricePerLiter = 999_999.999m;
     private const decimal MaxLiters = 9_999_999.99m;
@@ -259,22 +260,125 @@ public class FuelLoadService(
         var settings = await companySettings.GetAsync(load.CompanyId, cancellationToken);
         var input = await BuildInputAsync(load, settings, cancellationToken);
         var preOutcomes = LoadCheckRules.PreAuthorizationControls.ToDictionary(control => control, control => FuelControls.Check(control, input));
-        load.Authorization = LoadCheckRules.Authorize(preOutcomes, settings);
-        var authorized = load.Authorization == LoadAuthorization.Authorized;
+        // A load released by hand stays authorized whatever the new vehicle says.
+        load.Authorization = load.ReleasedAt is null ? LoadCheckRules.Authorize(preOutcomes, settings) : LoadAuthorization.Authorized;
 
         var outcomes = new Dictionary<LoadControl, ControlOutcome>(preOutcomes);
-        foreach (var control in LoadCheckRules.ReconciliationControls)
+        foreach (var (control, outcome) in ReconciliationOutcomes(load, input))
         {
-            if (!authorized)
-            {
-                outcomes[control] = ControlOutcome.NotEvaluated(LoadCheckRules.UnauthorizedReason);
-            }
-            else if (control is LoadControl.TankCapacity or LoadControl.FuelPrice || LoadCheckRules.TicketControls.Contains(control))
-            {
-                outcomes[control] = FuelControls.Check(control, input);
-            }
+            outcomes[control] = outcome;
         }
 
+        await ApplyOutcomesAsync(load, outcomes, cancellationToken);
+
+        var oldPlate = oldVehicleId is { } previousId
+            ? await db.Set<Vehicle>().AsNoTracking().Where(v => v.Id == previousId).Select(v => v.Plate).FirstOrDefaultAsync(cancellationToken)
+            : null;
+        auditLog.Record(
+            load.CompanyId,
+            AuditAction.Corrected,
+            nameof(FuelLoad),
+            load.Id,
+            "Corrigió el vehículo de la carga",
+            new { VehicleId = oldVehicleId, VehiclePlate = oldPlate },
+            new { VehicleId = newVehicleId, VehiclePlate = resolution.VehiclePlate });
+        await db.SaveChangesAsync(cancellationToken);
+        await ReevaluateDependentsAsync(load, new[] { oldVehicleId, newVehicleId }.OfType<Guid>(), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        return Outcome<FuelLoadResponse>.Ok((await loadList.GetAsync(loadId, cancellationToken))!);
+    }
+
+    /// <summary>
+    /// Authorizes by hand a load that a blocking control left unauthorized: it is reconciled and enters the sequence of
+    /// its vehicle. The pre-authorization checks are kept as they were, so their alerts can be reviewed.
+    /// </summary>
+    public async Task<Outcome<FuelLoadResponse>> ReleaseAsync(
+        Guid loadId,
+        ReleaseLoadRequest request,
+        CancellationToken cancellationToken)
+    {
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0)
+        {
+            return InvalidRelease("El motivo es obligatorio.");
+        }
+
+        if (reason.Length > MaxReleaseReasonLength)
+        {
+            return InvalidRelease($"El motivo no puede exceder {MaxReleaseReasonLength} caracteres.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // The company query filter hides the loads of other companies, so they are a 404.
+        var load = await db.Set<FuelLoad>().SingleOrDefaultAsync(l => l.Id == loadId, cancellationToken);
+        if (load is null)
+        {
+            return Outcome<FuelLoadResponse>.NotFound($"No existe la carga '{loadId}'.");
+        }
+
+        if (!await CompanyLoadLock.TryAcquireAsync(db, load.CompanyId, cancellationToken))
+        {
+            return Outcome<FuelLoadResponse>.Conflict(CompanyLoadLock.BusyMessage);
+        }
+
+        await db.Entry(load).ReloadAsync(cancellationToken);
+        if (load.Authorization == LoadAuthorization.Authorized)
+        {
+            return InvalidRelease("La carga ya está autorizada.");
+        }
+
+        load.Authorization = LoadAuthorization.Authorized;
+        load.ReleasedAt = timeProvider.GetUtcNow();
+        load.ReleasedBy = currentUser.Name;
+        load.ReleaseReason = reason;
+
+        var settings = await companySettings.GetAsync(load.CompanyId, cancellationToken);
+        var input = await BuildInputAsync(load, settings, cancellationToken);
+        await ApplyOutcomesAsync(load, ReconciliationOutcomes(load, input), cancellationToken);
+        auditLog.Record(
+            load.CompanyId,
+            AuditAction.Released,
+            nameof(FuelLoad),
+            load.Id,
+            "Liberó una carga no autorizada",
+            new { Authorization = nameof(LoadAuthorization.Unauthorized) },
+            new { Authorization = nameof(LoadAuthorization.Authorized), ReleaseReason = reason });
+        await db.SaveChangesAsync(cancellationToken);
+
+        await ReevaluateDependentsAsync(load, new[] { load.VehicleId }.OfType<Guid>(), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        return Outcome<FuelLoadResponse>.Ok((await loadList.GetAsync(loadId, cancellationToken))!);
+    }
+
+    private static Outcome<FuelLoadResponse> InvalidRelease(string message) =>
+        Outcome<FuelLoadResponse>.Invalid(new Dictionary<string, string[]> { ["reason"] = [message] });
+
+    /// <summary>
+    /// The reconciliation results that do not depend on the neighbours of the load; the sequence evaluators write the
+    /// rest. A load without vehicle has no sequence, so all of them are evaluated here.
+    /// </summary>
+    private static Dictionary<LoadControl, ControlOutcome> ReconciliationOutcomes(FuelLoad load, ControlInput input)
+    {
+        if (load.Authorization != LoadAuthorization.Authorized)
+        {
+            return LoadCheckRules.ReconciliationControls.ToDictionary(c => c, _ => ControlOutcome.NotEvaluated(LoadCheckRules.UnauthorizedReason));
+        }
+
+        return LoadCheckRules.ReconciliationControls
+            .Where(c => load.VehicleId is null || c is LoadControl.TankCapacity or LoadControl.FuelPrice || LoadCheckRules.TicketControls.Contains(c))
+            .ToDictionary(c => c, c => FuelControls.Check(c, input));
+    }
+
+    private async Task ApplyOutcomesAsync(
+        FuelLoad load,
+        Dictionary<LoadControl, ControlOutcome> outcomes,
+        CancellationToken cancellationToken)
+    {
         var existing = await db.Set<LoadCheck>()
             .Where(c => c.FuelLoadId == load.Id)
             .ToDictionaryAsync(c => c.Control, cancellationToken);
@@ -289,35 +393,22 @@ public class FuelLoadService(
                 db.Add(NewCheck(load, control, outcome));
             }
         }
+    }
 
-        var oldPlate = oldVehicleId is { } previousId
-            ? await db.Set<Vehicle>().AsNoTracking().Where(v => v.Id == previousId).Select(v => v.Plate).FirstOrDefaultAsync(cancellationToken)
-            : null;
-        auditLog.Record(
-            load.CompanyId,
-            AuditAction.Corrected,
-            nameof(FuelLoad),
-            load.Id,
-            "Corrigió el vehículo de la carga",
-            new { VehicleId = oldVehicleId, VehiclePlate = oldPlate },
-            new { VehicleId = newVehicleId, VehiclePlate = resolution.VehiclePlate });
-        await db.SaveChangesAsync(cancellationToken);
+    /// <summary>Re-evaluates the loads that depend on this one; it must already be saved.</summary>
+    private async Task ReevaluateDependentsAsync(FuelLoad load, IEnumerable<Guid> vehicleIds, CancellationToken cancellationToken)
+    {
         if (load.TicketUuid is not null)
         {
             await ticketControls.ReevaluateDuplicatesAsync(load.TicketUuid, cancellationToken);
         }
 
         var position = new LoadPosition(load.LoadDate, load.LoadTime, load.CreatedAt, load.Id);
-        foreach (var vehicleId in new[] { oldVehicleId, newVehicleId }.OfType<Guid>())
+        foreach (var vehicleId in vehicleIds)
         {
             await expectedConsumption.ReevaluateAroundAsync(vehicleId, load.LoadDate, cancellationToken);
             await vehicleSequence.ReevaluateAroundAsync(vehicleId, position, cancellationToken);
         }
-
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        db.ChangeTracker.Clear();
-        return Outcome<FuelLoadResponse>.Ok((await loadList.GetAsync(loadId, cancellationToken))!);
     }
 
     private static Outcome<FuelLoadResponse> InvalidVehicle(string message) =>
@@ -406,7 +497,10 @@ public class FuelLoadService(
         LoadCheckRules.AmountCapOf(checks),
         checks.Count(c => c.Result == LoadCheckResult.Alert),
         LoadCheckRules.ToResponses(checks),
-        load.VehicleCorrected);
+        load.VehicleCorrected,
+        load.ReleasedAt,
+        load.ReleasedBy,
+        load.ReleaseReason);
 
     /// <summary>Validates the body and normalizes it; returns <c>null</c> (with the errors filled in) when it is invalid.</summary>
     private ValidLoad? Validate(CaptureFuelLoadRequest request, Errors errors)

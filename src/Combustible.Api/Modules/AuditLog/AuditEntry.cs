@@ -40,4 +40,5 @@ public enum AuditAction
     Reviewed,
     Reopened,
     Corrected,
+    Released,
 }

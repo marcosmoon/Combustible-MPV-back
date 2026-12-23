@@ -67,7 +67,7 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
             loads.Select(l => (IReadOnlyList<object?>)
             [
                 l.LoadDate, l.LoadTime, l.VehiclePlate, l.DriverName, l.FuelStationName, l.CardNumber, l.Amount, l.PricePerLiter,
-                l.Liters, l.Odometer, l.RouteKm, l.TicketUuid, ExportLabels.Authorization(l.Authorization), ExportLabels.Evaluation(l.Evaluation), l.AlertCount,
+                l.Liters, l.Odometer, l.RouteKm, l.TicketUuid, l.ReleasedAt is null ? ExportLabels.Authorization(l.Authorization) : "Liberada", ExportLabels.Evaluation(l.Evaluation), l.AlertCount,
             ]));
     }
 
@@ -153,6 +153,22 @@ public class FuelLoadsController(CurrentCompany currentCompany, FuelLoadService 
         }
 
         return ToActionResult(await service.CorrectVehicleAsync(id, request, cancellationToken));
+    }
+
+    /// <summary>Authorizes by hand an unauthorized load, with a reason, and reconciles it.</summary>
+    [HttpPut("{id:guid}/release")]
+    public async Task<ActionResult<FuelLoadResponse>> Release(
+        Guid id,
+        ReleaseLoadRequest request,
+        CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.ReleaseAsync(id, request, cancellationToken));
     }
 
     /// <summary>Runs the capture and its controls without saving anything.</summary>

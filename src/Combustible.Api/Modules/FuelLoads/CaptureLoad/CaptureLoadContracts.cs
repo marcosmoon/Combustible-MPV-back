@@ -24,6 +24,9 @@ public record AttachTicketRequest(string? TicketUuid, decimal? TicketAmount);
 /// <summary>Body of <c>PUT /api/fuel-loads/{id}/vehicle</c>.</summary>
 public record CorrectVehicleRequest(Guid? VehicleId);
 
+/// <summary>Body of <c>PUT /api/fuel-loads/{id}/release</c>.</summary>
+public record ReleaseLoadRequest(string? Reason);
+
 public record FuelLoadResponse(
     Guid Id,
     string? CardNumber,
@@ -52,4 +55,7 @@ public record FuelLoadResponse(
     decimal? AmountCap,
     int AlertCount,
     IReadOnlyList<LoadCheckResponse> Checks,
-    bool VehicleCorrected);
+    bool VehicleCorrected,
+    DateTimeOffset? ReleasedAt,
+    string? ReleasedBy,
+    string? ReleaseReason);
