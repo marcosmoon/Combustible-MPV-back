@@ -11,6 +11,7 @@ public record LoadCheckResponse(
     string? Formula,
     IReadOnlyList<LoadCheckValue> Values,
     AlertReviewStatus ReviewStatus,
+    AlertReviewReason? ReviewReason,
     string? ReviewNote,
     DateTimeOffset? ReviewedAt,
     string? ReviewedBy);
@@ -84,6 +85,7 @@ public static class LoadCheckRules
                 c.Formula,
                 c.Values ?? [],
                 c.ReviewStatus,
+                c.ReviewReason,
                 c.ReviewNote,
                 c.ReviewedAt,
                 c.ReviewedBy))
