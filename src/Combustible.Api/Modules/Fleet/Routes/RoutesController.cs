@@ -12,7 +12,7 @@ namespace Combustible.Api.Modules.Fleet.Routes;
 [ApiController]
 [Route("api/routes")]
 [Authorize(Policy = Policies.CompanyScoped)]
-public class RoutesController(CurrentCompany currentCompany, RouteService service, RouteEstimator estimator)
+public class RoutesController(CurrentCompany currentCompany, RouteService service, RouteEstimator estimator, IConfiguration configuration)
     : CompanyScopedControllerBase(currentCompany, "sus rutas")
 {
     [HttpGet]
@@ -30,6 +30,10 @@ public class RoutesController(CurrentCompany currentCompany, RouteService servic
 
         return Ok(await service.ListAsync(search, page, pageSize, cancellationToken));
     }
+
+    [HttpGet("map-config")]
+    public ActionResult<MapConfigResponse> MapConfig() =>
+        new MapConfigResponse(configuration["RouteProvider:Google:BrowserKey"]);
 
     /// <summary>Calculates legs, tolls and fuel estimate without saving.</summary>
     [HttpPost("preview")]
@@ -50,6 +54,35 @@ public class RoutesController(CurrentCompany currentCompany, RouteService servic
                 Title = "Hay datos inválidos.",
                 Status = StatusCodes.Status400BadRequest,
             });
+    }
+
+    /// <summary>Different ways between two locations of a route being edited.</summary>
+    [HttpPost("alternatives")]
+    [EnableRateLimiting(RouteProviderRateLimit.Policy)]
+    public async Task<ActionResult<IReadOnlyList<RouteLegResponse>>> Alternatives(AlternativesRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var outcome = await estimator.AlternativesAsync(request, companyId, cancellationToken);
+        return outcome.Status == OutcomeStatus.Ok
+            ? Ok(outcome.Value)
+            : ValidationProblem(new ValidationProblemDetails(outcome.Errors!.ToDictionary(kv => kv.Key, kv => kv.Value))
+            {
+                Title = "Hay datos inválidos.",
+                Status = StatusCodes.Status400BadRequest,
+            });
+    }
+
+    /// <summary>Suggested order of the stops of a route that is being edited.</summary>
+    [HttpPost("sort-stops")]
+    public async Task<ActionResult<SortStopsResponse>> SortStops(SortStopsRequest request, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await ResolveCompanyAsync(cancellationToken);
+        return problem ?? (ActionResult<SortStopsResponse>)await estimator.SortStopsAsync(request, cancellationToken);
     }
 
     [HttpGet("{id:guid}")]

@@ -74,6 +74,56 @@ public class RoutePlanningTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FromPlace_ReusesTheLocationOfThePlace_AndIsIsolatedByCompany()
+    {
+        var place = new { name = "Puebla", latitude = 19.04m, longitude = -98.2m, placeId = "place-9" };
+
+        var first = await ReadAsync<LocationResponse>(await SendAsync(HttpMethod.Post, "/api/locations/from-place", companyA, place));
+        var again = await ReadAsync<LocationResponse>(await SendAsync(HttpMethod.Post, "/api/locations/from-place", companyA, place));
+        var other = await ReadAsync<LocationResponse>(await SendAsync(HttpMethod.Post, "/api/locations/from-place", companyB, place));
+
+        Assert.Equal(first.Id, again.Id);
+        // "Puebla" is already taken in company A.
+        Assert.Equal("Puebla (2)", first.Name);
+        Assert.NotEqual(first.Id, other.Id);
+        Assert.Equal("Puebla", other.Name);
+    }
+
+    [Fact]
+    public async Task SortStops_GoesToTheClosestFirst_AndIgnoresOtherCompanies()
+    {
+        var near = await CreateLocationAsync(companyA, "Cerca", 19.40m, -99.10m);
+        var body = new { originId = cdmx, stopIds = new[] { puebla, near } };
+
+        var own = await ReadAsync<SortStopsResponse>(await SendAsync(HttpMethod.Post, "/api/routes/sort-stops", companyA, body));
+        var other = await ReadAsync<SortStopsResponse>(await SendAsync(HttpMethod.Post, "/api/routes/sort-stops", companyB, body));
+
+        Assert.Equal([near, puebla], own.StopIds);
+        Assert.Equal([puebla, near], other.StopIds);
+    }
+
+    [Fact]
+    public async Task Alternatives_CanBeChosenAndSaved_AndAreIsolatedByCompany()
+    {
+        var pair = new { originId = cdmx, destinationId = puebla };
+
+        var ways = await ReadAsync<List<RouteLegResponse>>(await SendAsync(HttpMethod.Post, "/api/routes/alternatives", companyA, pair));
+        var other = await SendAsync(HttpMethod.Post, "/api/routes/alternatives", companyB, pair);
+        var saved = await ReadAsync<RouteResponse>(await SendAsync(HttpMethod.Post, "/api/routes", companyA, new
+        {
+            originId = cdmx,
+            destinationId = puebla,
+            calculate = true,
+            legDistancesKm = new[] { ways[1].DistanceKm },
+        }));
+
+        Assert.Equal([205m, 225m], ways.Select(w => w.DistanceKm));
+        Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode);
+        Assert.Equal(225m, saved.DistanceKm);
+        Assert.Equal(0m, saved.TollAmount);
+    }
+
+    [Fact]
     public async Task Location_WithOnlyLatitude_IsRejected()
     {
         var response = await SendAsync(HttpMethod.Post, "/api/locations", companyA, new { name = "Media", latitude = 19m });

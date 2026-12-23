@@ -88,6 +88,19 @@ public class LocationsController(CurrentCompany currentCompany, LocationService 
         return ToActionResult(await service.CreateAsync(request, companyId, cancellationToken));
     }
 
+    /// <summary>Location of a searched place: reused when it already exists, created otherwise.</summary>
+    [HttpPost("from-place")]
+    public async Task<ActionResult<LocationResponse>> UsePlace(SaveLocationRequest request, CancellationToken cancellationToken)
+    {
+        var (companyId, problem) = await ResolveCompanyAsync(cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return ToActionResult(await service.UsePlaceAsync(request, companyId, cancellationToken));
+    }
+
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<LocationResponse>> Update(Guid id, SaveLocationRequest request, CancellationToken cancellationToken)
     {

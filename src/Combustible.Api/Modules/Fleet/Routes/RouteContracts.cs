@@ -1,3 +1,5 @@
+using Combustible.Api.Modules.StationsAndPrices.Lookup;
+
 namespace Combustible.Api.Modules.Fleet.Routes;
 
 public record RouteResponse(
@@ -24,13 +26,19 @@ public record RouteLegResponse(
     decimal DistanceKm,
     int Minutes,
     decimal? TollAmount,
-    RouteDataSource TollSource);
+    RouteDataSource TollSource,
+    // Encoded line of the leg, only in previews: the provider geometry is never stored.
+    string? Polyline = null);
+
+/// <summary>Browser key of the map. It is a different key from the server one, restricted by referrer.</summary>
+public record MapConfigResponse(string? BrowserKey);
 
 public record RouteStopRequest(Guid? LocationId, bool Overnight = false);
 
 /// <summary>
 /// <c>Name</c> is optional: when blank it becomes "origin → destination". With <c>Calculate</c> the
 /// distance, time and tolls come from the route provider; otherwise <c>DistanceKm</c> is captured by hand.
+/// <c>LegDistancesKm</c> is the length of the alternative chosen for each leg (null is the default way).
 /// <c>LegTolls</c> overrides the toll of a leg by position (null keeps the provider's).
 /// </summary>
 public record SaveRouteRequest(
@@ -41,7 +49,8 @@ public record SaveRouteRequest(
     int? EstimatedMinutes,
     IReadOnlyList<RouteStopRequest>? Stops = null,
     bool Calculate = false,
-    IReadOnlyList<decimal?>? LegTolls = null);
+    IReadOnlyList<decimal?>? LegTolls = null,
+    IReadOnlyList<decimal?>? LegDistancesKm = null);
 
 /// <summary><c>false</c> deactivates the route; <c>true</c> reactivates it.</summary>
 public record SetRouteStatusRequest(bool? Active);
@@ -50,7 +59,10 @@ public record RoutePreviewRequest(
     Guid? OriginId,
     Guid? DestinationId,
     IReadOnlyList<RouteStopRequest>? Stops = null,
-    Guid? VehicleId = null);
+    Guid? VehicleId = null,
+    IReadOnlyList<decimal?>? LegDistancesKm = null);
+
+public record AlternativesRequest(Guid? OriginId, Guid? DestinationId);
 
 public enum FuelPriceOrigin
 {
@@ -71,4 +83,9 @@ public record RoutePreviewResponse(
     int Minutes,
     decimal? TollAmount,
     IReadOnlyList<RouteLegResponse> Legs,
-    FuelEstimateResponse? Fuel);
+    FuelEstimateResponse? Fuel,
+    IReadOnlyList<RouteStation> Stations);
+
+public record SortStopsRequest(Guid? OriginId, IReadOnlyList<Guid>? StopIds);
+
+public record SortStopsResponse(IReadOnlyList<Guid> StopIds);
