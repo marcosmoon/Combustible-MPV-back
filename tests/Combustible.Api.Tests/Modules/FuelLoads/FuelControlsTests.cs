@@ -128,6 +128,17 @@ public class FuelControlsTests
             ReferenceOrigin: origin,
             PriceTolerancePercent: tolerance);
 
+    [Theory]
+    [InlineData(24, 26, LoadCheckResult.Passed)]
+    [InlineData(26, 24, LoadCheckResult.Passed)]
+    [InlineData(24, 24, LoadCheckResult.Alert)]
+    public void Price_IsComparedAgainstTheHigherOfThePreviousAndTheDayPrice(int ofTheDay, int previous, LoadCheckResult expected)
+    {
+        var input = WithPrice(26.5m, ofTheDay) with { PreviousReferencePrice = previous };
+
+        Assert.Equal(expected, FuelControls.CheckFuelPrice(input).Result);
+    }
+
     [Fact]
     public void FuelPrice_TenPercentOverTheReferenceWithFivePercentTolerance_IsAMediumAlertWithValuesAndStationOrigin()
     {
