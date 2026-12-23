@@ -51,6 +51,7 @@ public class FuelLoadDetailTests(ApiFactory factory) : IAsyncLifetime
 
         var reviewed = load.Checks.Single(c => c.Control == LoadControl.TicketDeadline);
         Assert.Equal((AlertReviewStatus.Reviewed, "Ticket en camino", "test-superadmin"), (reviewed.ReviewStatus, reviewed.ReviewNote, reviewed.ReviewedBy));
+        Assert.Equal(AlertReviewReason.Justified, reviewed.ReviewReason);
         Assert.NotNull(reviewed.ReviewedAt);
         Assert.All(load.Checks.Where(c => c.Control != LoadControl.TicketDeadline), c => Assert.Equal(AlertReviewStatus.Open, c.ReviewStatus));
         var inList = (await ReportScenario.ReadAsync<Api.Common.Paging.PagedResponse<FuelLoadResponse>>(await scenario.Send(scenario.Superadmin, HttpMethod.Get, "/api/fuel-loads?onlyAlerts=true", scenario.CompanyA.Id))).Items.Single();
