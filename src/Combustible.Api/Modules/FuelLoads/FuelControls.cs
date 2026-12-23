@@ -41,7 +41,8 @@ public record ControlInput(
     int OtherTicketLoads = 0,
     decimal TicketAmountTolerancePercent = 0,
     int TicketDeadlineDays = 0,
-    DateOnly? Today = null);
+    DateOnly? Today = null,
+    decimal? PreviousReferencePrice = null);
 
 public record ControlOutcome(
     LoadCheckResult Result,
@@ -296,6 +297,10 @@ public static class FuelControls
         {
             return ControlOutcome.NotEvaluated(NoReferencePriceReason);
         }
+
+        // A price can change during the day of the load and the load does not say which one it paid: the higher one
+        // of the two is compared, so a legitimate charge is never an alert.
+        reference = Math.Max(reference, input.PreviousReferencePrice ?? reference);
 
         // The tolerance is a percentage (5 means 5 %). The limit is rounded to the three decimals of the
         // ticket price so what is shown is exactly what was compared; equal to the limit is not an alert.

@@ -59,6 +59,19 @@ public class PriceLookupTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ThePreviousPriceIsTheOneInForceBeforeTheLoadDay()
+    {
+        var station = await SeedStationAsync(stateId);
+        await SeedAsync(
+            StationPrice(station, FuelType.MagnaId, 26m, LoadDay.AddDays(-2)),
+            StationPrice(station, FuelType.MagnaId, 25m, LoadDay));
+
+        var reference = await GetAsync(station, FuelType.MagnaId, LoadDay);
+
+        Assert.Equal((25m, 26m), (reference!.Price, reference.PreviousPrice));
+    }
+
+    [Fact]
     public async Task APriceEffectiveAfterTheLoadDateDoesNotCount()
     {
         var station = await SeedStationAsync(stateId);

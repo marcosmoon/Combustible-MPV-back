@@ -370,7 +370,8 @@ public class FuelLoadService(
             OtherTicketLoads: otherTicketLoads,
             TicketAmountTolerancePercent: settings.TicketAmountTolerancePercent,
             TicketDeadlineDays: settings.TicketDeadlineDays,
-            Today: MexicoTime.Today(timeProvider));
+            Today: MexicoTime.Today(timeProvider),
+            PreviousReferencePrice: reference?.PreviousPrice);
     }
 
     private static FuelLoadResponse ToResponse(

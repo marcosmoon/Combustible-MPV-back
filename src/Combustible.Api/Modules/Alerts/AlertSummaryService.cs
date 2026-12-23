@@ -33,7 +33,14 @@ public class AlertSummaryService(AppDbContext db)
         .ToListAsync(cancellationToken);
 
     /// <summary>Rule D4 over the alerts of the range that are open or were closed as a confirmed deviation.</summary>
-    public async Task<EstimatedLoss> LossAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
+    public async Task<EstimatedLoss> LossAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
+        EstimatedLossCalculator.Compute(await LossRowsAsync(fromDate, toDate, cancellationToken));
+
+    /// <summary>The loss of <see cref="LossAsync"/> load by load.</summary>
+    public async Task<IReadOnlyList<LoadLoss>> LossByLoadAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
+        EstimatedLossCalculator.ByLoad(await LossRowsAsync(fromDate, toDate, cancellationToken));
+
+    private async Task<List<LossRow>> LossRowsAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
     {
         var rows = await (from c in db.Set<LoadCheck>().AsNoTracking()
                           join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
@@ -45,7 +52,7 @@ public class AlertSummaryService(AppDbContext db)
                              && (c.ReviewStatus == AlertReviewStatus.Open || c.ReviewReason == AlertReviewReason.ConfirmedDeviation)
                           select new LossRow(c.Control, c.Values, l.Id, l.VehicleId, l.LoadDate, l.LoadTime, l.Liters, l.PricePerLiter))
             .ToListAsync(cancellationToken);
-        return EstimatedLossCalculator.Compute(rows);
+        return rows;
     }
 
     /// <summary>How many closed alerts were a real deviation, out of all the closed ones: the hits of the hypothesis.</summary>
