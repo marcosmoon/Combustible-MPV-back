@@ -83,6 +83,7 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
             return (Client: savedClient, Settings: settings);
         });
         Assert.Equal("test-superadmin", saved.Client.ActivatedBy);
+        Assert.Equal("MX", saved.Client.CountryCode);
         Assert.Equal(ClientSettingsDefaults.PerformanceTolerancePercent, saved.Settings.PerformanceTolerancePercent);
         Assert.Equal(ClientSettingsDefaults.PriceTolerancePercent, saved.Settings.PriceTolerancePercent);
         Assert.Equal(ClientSettingsDefaults.DefaultKmPerDay, saved.Settings.DefaultKmPerDay);
@@ -99,6 +100,22 @@ public class ClientsControllerTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(ControlMode.Blocking, saved.Settings.AmountCapMode);
         Assert.Equal(ControlMode.Informative, saved.Settings.GpsMode);
         Assert.Equal(ControlMode.Informative, saved.Settings.OdometerPhotoMode);
+    }
+
+    [Theory]
+    [InlineData("ES", ClientService.UnsupportedCountryMessage)]
+    [InlineData("CO", ClientService.UnsupportedCountryMessage)]
+    [InlineData(null, ClientService.NoCountryMessage)]
+    public async Task Activate_OfACountryWithoutRules_ReturnsFieldError(string? countryCode, string message)
+    {
+        factory.CorporateDirectory.Companies.Add(new CorporateCompany("empresa-x", "Empresa X", CountryCode: countryCode));
+
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/clients", new { externalId = "empresa-x" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(Json);
+        Assert.Equal(message, Assert.Single(problem!.Errors["externalId"]));
+        Assert.False(await QueryAsync(db => db.Set<Client>().AnyAsync()));
     }
 
     [Fact]

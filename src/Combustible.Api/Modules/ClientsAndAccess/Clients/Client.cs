@@ -11,6 +11,12 @@ public class Client
     /// <summary>Copy of the corporate name so lists do not depend on the directory.</summary>
     public required string Name { get; init; }
 
+    /// <summary>
+    /// ISO 3166-1 alpha-2 country of operation, copied from the corporate directory at activation. It never changes
+    /// afterwards, so the rules applied to past operations are not reinterpreted.
+    /// </summary>
+    public string CountryCode { get; init; } = SupportedCountries.Mexico;
+
     public DateTimeOffset ActivatedAt { get; init; }
 
     public required string ActivatedBy { get; init; }

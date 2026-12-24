@@ -10,6 +10,8 @@ public class CorporateDbContext(DbContextOptions<CorporateDbContext> options) : 
 {
     public DbSet<CorporateCustomer> Customers => Set<CorporateCustomer>();
 
+    public DbSet<CorporateNationality> Nationalities => Set<CorporateNationality>();
+
     public DbSet<CorporateUserRow> Users => Set<CorporateUserRow>();
 
     public DbSet<CorporateCardRow> Cards => Set<CorporateCardRow>();
@@ -23,6 +25,11 @@ public class CorporateDbContext(DbContextOptions<CorporateDbContext> options) : 
             customer.ToTable("Customers", "dbo");
             customer.Property(c => c.Name).HasMaxLength(250).IsUnicode(false);
             customer.Property(c => c.Rfc).HasColumnName("RFC").HasMaxLength(20).IsUnicode(false);
+        });
+        modelBuilder.Entity<CorporateNationality>(nationality =>
+        {
+            nationality.ToTable("CatNationalities", "dbo");
+            nationality.Property(n => n.CountryCode).HasMaxLength(10).IsUnicode(false);
         });
         modelBuilder.Entity<CorporateUserRow>(user =>
         {
@@ -49,6 +56,16 @@ public class CorporateCustomer
     public string? Rfc { get; init; }
 
     public bool Active { get; init; }
+
+    public Guid? IdNationality { get; init; }
+}
+
+/// <summary>Only the columns of the corporate <c>CatNationalities</c> table that this service reads.</summary>
+public class CorporateNationality
+{
+    public Guid Id { get; init; }
+
+    public string? CountryCode { get; init; }
 }
 
 /// <summary>Only the columns of the corporate <c>Users</c> table that this service reads.</summary>
