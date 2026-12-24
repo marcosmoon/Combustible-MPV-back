@@ -46,6 +46,19 @@ public class EstimatedLossCalculatorTests
         Assert.Equal(440m, loss.ExcessLitersAmount);
     }
 
+    [Theory]
+    [InlineData(52, 40, 240)] // 2 L over the tank + 10 L left of the day excess
+    [InlineData(70, 30, 400)] // the tank excess already covers the whole day excess
+    public void TankAndConsumptionOnDifferentLoadsOfTheDay_DoNotCountTheSameLitersTwice(int tankLoad, int limit, int expected)
+    {
+        var loss = EstimatedLossCalculator.Compute([
+            Row(LoadControl.TankCapacity, Guid.NewGuid(), "09:00", tankLoad, 20m, (FuelControls.LitersName, tankLoad), (FuelControls.TankName, 50m)),
+            Row(LoadControl.ExpectedConsumption, Guid.NewGuid(), "11:00", 1m, 20m, (FuelControls.DayLitersName, limit + 12), (FuelControls.LimitName, limit)),
+        ]);
+
+        Assert.Equal(expected, loss.ExcessLitersAmount);
+    }
+
     [Fact]
     public void Price_CountsTheOverpriceTimesTheLiters()
     {
