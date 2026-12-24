@@ -13,6 +13,8 @@ public sealed class CorporateCompanyOptions
 
     public string Name { get; set; } = string.Empty;
 
+    public string CountryCode { get; set; } = "MX";
+
     public List<CorporateUserOptions> Users { get; set; } = [];
 }
 
