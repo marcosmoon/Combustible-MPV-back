@@ -28,7 +28,8 @@ public record LossRow(
 /// <summary>
 /// Rule D4. Per authorized load with a tank, price or expected-consumption alert that was not closed as justified or data
 /// error: excess liters = the larger of (liters − tank) and (liters of the day − limit of the day), times the price paid;
-/// overprice = (price − limit) × liters. The consumption alert covers the whole vehicle-day, so it counts once per day.
+/// overprice = (price − limit) × liters. The consumption alert covers the whole vehicle-day, so it counts once per day, and
+/// the liters already counted over the tank on other loads of that day are taken out of it.
 /// </summary>
 public static class EstimatedLossCalculator
 {
@@ -59,7 +60,16 @@ public static class EstimatedLossCalculator
             var last = day.OrderByDescending(r => r.LoadTime).First();
             if (Value(last, FuelControls.DayLitersName) is { } dayLiters && Value(last, FuelControls.LimitName) is { } limit && dayLiters > limit)
             {
-                Keep(excessLiters, last, dayLiters - limit);
+                var countedOnOtherLoads = rowList
+                    .Where(r => r.VehicleId == last.VehicleId && r.LoadDate == last.LoadDate && r.LoadId != last.LoadId)
+                    .Select(r => r.LoadId)
+                    .Distinct()
+                    .Sum(loadId => excessLiters.GetValueOrDefault(loadId).Liters);
+                var remaining = dayLiters - limit - countedOnOtherLoads;
+                if (remaining > 0)
+                {
+                    Keep(excessLiters, last, remaining);
+                }
             }
         }
 
