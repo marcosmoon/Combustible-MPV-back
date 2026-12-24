@@ -39,7 +39,7 @@ public class ExpectedConsumptionEvaluator(
         var loads = await db.Set<FuelLoad>()
             .AsNoTracking()
             .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate == date)
-            .Select(l => new { l.Id, l.CompanyId, l.DriverId, l.Liters, l.CreatedAt })
+            .Select(l => new { l.Id, l.CompanyId, l.DriverId, l.Liters, l.CreatedAt, l.RouteKm })
             .ToListAsync(cancellationToken);
         if (loads.Count == 0)
         {
@@ -60,6 +60,8 @@ public class ExpectedConsumptionEvaluator(
             LoadDate: date,
             PreviousLoadDate: previousDate,
             GroupLiters: loads.Sum(l => l.Liters),
+            // Every load of the day belongs to the same route of the day, so its km are not added up.
+            RouteKm: loads.Max(l => l.RouteKm),
             KmPerDay: specs?.KmPerDay,
             KmPerDayOrigin: specs is null ? null : OriginOf(specs.KmPerDaySource),
             KmPerLiter: specs?.CombinedKmPerLiter,

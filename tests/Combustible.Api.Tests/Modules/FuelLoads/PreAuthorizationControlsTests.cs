@@ -156,13 +156,24 @@ public class PreAuthorizationControlsTests
     }
 
     [Fact]
-    public void AmountCap_TheRouteWinsOverThePreviousLoad()
+    public void AmountCap_ARouteShorterThanTheDaysSinceThePreviousLoad_DoesNotShrinkTheDistance()
     {
         var day = new DateOnly(2026, 12, 10);
 
         var outcome = FuelControls.CheckAmountCap(Cap(amount: 100m, routeKm: 50m, loadDate: day, previousDate: day.AddDays(-9)));
 
-        Assert.Equal(50m, ValueOf(outcome, "Distancia esperada"));
+        Assert.Equal(1260m, ValueOf(outcome, "Distancia esperada"));
+        Assert.Equal(140m, ValueOf(outcome, "Km por día"));
+    }
+
+    [Fact]
+    public void AmountCap_ARouteLongerThanTheDaysSinceThePreviousLoad_WinsOverThem()
+    {
+        var day = new DateOnly(2026, 12, 10);
+
+        var outcome = FuelControls.CheckAmountCap(Cap(amount: 100m, routeKm: 600m, loadDate: day, previousDate: day.AddDays(-2)));
+
+        Assert.Equal(600m, ValueOf(outcome, "Distancia esperada"));
         Assert.DoesNotContain(outcome.Values!, v => v.Name == "Km por día");
     }
 
