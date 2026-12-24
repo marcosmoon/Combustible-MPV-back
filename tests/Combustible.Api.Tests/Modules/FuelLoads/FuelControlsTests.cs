@@ -320,6 +320,33 @@ public class FuelControlsTests
     }
 
     [Fact]
+    public void ExpectedConsumption_WithRouteKm_ExpectsTheLitersOfTheRouteInsteadOfTheKmPerDay()
+    {
+        // 600 km ÷ 15 km/L = 40 L; limit 48 L. With 120 km/day over 2 days it would have been 19.2 L.
+        var input = WithConsumption(48m, Day.AddDays(-2)) with { RouteKm = 600m };
+
+        var outcome = FuelControls.CheckExpectedConsumption(input);
+
+        Assert.Equal(LoadCheckResult.Passed, outcome.Result);
+        Assert.Equal(new LoadCheckValue("Distancia de la ruta", 600m, "km", LoadCheckValueOrigin.Capture), outcome.Values![2]);
+        Assert.Equal(40m, outcome.Values[4].Value);
+        Assert.Equal(48m, outcome.Values[6].Value);
+    }
+
+    [Fact]
+    public void ExpectedConsumption_WithARouteShorterThanTheDaysSinceThePreviousLoad_KeepsTheKmPerDay()
+    {
+        // 5 days × 120 km = 600 km; the 100 km route of the load day must not shrink what those days allow.
+        var input = WithConsumption(48m, Day.AddDays(-5)) with { RouteKm = 100m };
+
+        var outcome = FuelControls.CheckExpectedConsumption(input);
+
+        Assert.Equal(LoadCheckResult.Passed, outcome.Result);
+        Assert.Equal(new LoadCheckValue("Km por día", 120m, "km/día", LoadCheckValueOrigin.CompanyDefault), outcome.Values![2]);
+        Assert.Equal(40m, outcome.Values[4].Value);
+    }
+
+    [Fact]
     public void ExpectedConsumption_CountsCalendarDaysAcrossMonths()
     {
         var outcome = FuelControls.CheckExpectedConsumption(WithConsumption(1m, new DateOnly(2026, 1, 30)));

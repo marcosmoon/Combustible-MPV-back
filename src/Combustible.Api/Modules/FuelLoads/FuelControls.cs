@@ -107,8 +107,8 @@ public static class FuelControls
 
     /// <summary>
     /// Amount cap: expected liters = min(distance ÷ combined yield, tank) and cap = liters × reference price × (1 + margin).
-    /// Distance is the route km of the load; else days since the vehicle's previous authorized load (at least 0.25) × km per day;
-    /// else the company default distance. The cap is computed from the unrounded liters and rounded to 2 decimals, like the
+    /// Distance is the larger of the route km of the load and days since the vehicle's previous authorized load (at least 0.25)
+    /// × km per day, because the route is one day's and the fuel covers all of them; with neither, the company default distance. The cap is computed from the unrounded liters and rounded to 2 decimals, like the
     /// amount, and a load over the cap alerts; equal to the cap passes.
     /// </summary>
     public static ControlOutcome CheckAmountCap(ControlInput input)
@@ -156,21 +156,24 @@ public static class FuelControls
     /// <summary>Adds the "Distancia esperada" value (and the days and km per day behind it when they are used) and returns the distance.</summary>
     private static decimal ExpectedDistance(ControlInput input, List<LoadCheckValue> values)
     {
-        if (input.RouteKm is { } routeKm)
-        {
-            values.Add(new("Distancia esperada", routeKm, "km", LoadCheckValueOrigin.Capture));
-            return routeKm;
-        }
-
         if (input.LoadDate is { } loadDate && input.PreviousLoadDate is { } previousDate
             && input.KmPerDay is { } kmPerDay && input.KmPerDayOrigin is { } kmPerDayOrigin)
         {
             var days = Math.Max(loadDate.DayNumber - previousDate.DayNumber, MinimumDaysForDistance);
             var distance = Math.Round(days * kmPerDay, 2, MidpointRounding.AwayFromZero);
-            values.Add(new("Días desde la carga anterior", days, "días", LoadCheckValueOrigin.Calculated));
-            values.Add(new("Km por día", kmPerDay, "km/día", kmPerDayOrigin));
-            values.Add(new("Distancia esperada", distance, "km", LoadCheckValueOrigin.Calculated));
-            return distance;
+            if (input.RouteKm is not { } longerRoute || longerRoute <= distance)
+            {
+                values.Add(new("Días desde la carga anterior", days, "días", LoadCheckValueOrigin.Calculated));
+                values.Add(new("Km por día", kmPerDay, "km/día", kmPerDayOrigin));
+                values.Add(new("Distancia esperada", distance, "km", LoadCheckValueOrigin.Calculated));
+                return distance;
+            }
+        }
+
+        if (input.RouteKm is { } routeKm)
+        {
+            values.Add(new("Distancia esperada", routeKm, "km", LoadCheckValueOrigin.Capture));
+            return routeKm;
         }
 
         values.Add(new("Distancia esperada", input.DefaultDistanceKm, "km", LoadCheckValueOrigin.ClientSettings));
@@ -319,7 +322,8 @@ public static class FuelControls
 
     /// <summary>
     /// Compares the liters of the whole vehicle-day (<see cref="ControlInput.GroupLiters"/>) with the liters expected since the
-    /// previous load day: days × km per day ÷ km per liter. Expected and limit are rounded to the 2 decimals liters are
+    /// previous load day: distance ÷ km per liter, where the distance is the larger of the route km of the day and
+    /// days × km per day (the route is one day's, the fuel covers all of them). Expected and limit are rounded to the 2 decimals liters are
     /// shown with; equal to the limit is not an alert.
     /// </summary>
     public static ControlOutcome CheckExpectedConsumption(ControlInput input)
@@ -334,20 +338,20 @@ public static class FuelControls
             return ControlOutcome.NotEvaluated(NoPreviousLoadReason);
         }
 
-        if (input.KmPerDay is not { } kmPerDay || input.KmPerDayOrigin is not { } kmPerDayOrigin
+        var days = loadDate.DayNumber - previousDate.DayNumber;
+        if (ConsumptionDistance(input, days) is not var (distance, source)
             || input.KmPerLiter is not { } kmPerLiter || kmPerLiter <= 0 || input.KmPerLiterOrigin is not { } kmPerLiterOrigin)
         {
             return ControlOutcome.NotEvaluated(NoPerformanceReason);
         }
 
-        var days = loadDate.DayNumber - previousDate.DayNumber;
-        var expected = Math.Round(days * kmPerDay / kmPerLiter, 2, MidpointRounding.AwayFromZero);
+        var expected = Math.Round(distance / kmPerLiter, 2, MidpointRounding.AwayFromZero);
         var limit = Math.Round(expected * (1 + input.PerformanceTolerancePercent / 100m), 2, MidpointRounding.AwayFromZero);
         IReadOnlyList<LoadCheckValue> values =
         [
             new(DayLitersName, input.GroupLiters, "L", LoadCheckValueOrigin.Calculated),
             new("Días desde la carga anterior", days, "días", LoadCheckValueOrigin.Calculated),
-            new("Km por día", kmPerDay, "km/día", kmPerDayOrigin),
+            source,
             new("Rendimiento", kmPerLiter, "km/L", kmPerLiterOrigin),
             new("Litros esperados", expected, "L", LoadCheckValueOrigin.Calculated),
             new("Tolerancia de rendimiento", input.PerformanceTolerancePercent, "%", LoadCheckValueOrigin.ClientSettings),
@@ -356,6 +360,18 @@ public static class FuelControls
         return input.GroupLiters > limit
             ? new ControlOutcome(LoadCheckResult.Alert, LoadCheckSeverity.Medium, null, ExpectedConsumptionFormula, values)
             : new ControlOutcome(LoadCheckResult.Passed, null, null, ExpectedConsumptionFormula, values);
+    }
+
+    /// <summary>The consumption distance and the value it comes from; <c>null</c> when there is neither route km nor km per day.</summary>
+    private static (decimal Distance, LoadCheckValue Source)? ConsumptionDistance(ControlInput input, int days)
+    {
+        var byDays = input.KmPerDay is { } kmPerDay && input.KmPerDayOrigin is { } origin
+            ? (days * kmPerDay, new LoadCheckValue("Km por día", kmPerDay, "km/día", origin))
+            : ((decimal Distance, LoadCheckValue Source)?)null;
+
+        return input.RouteKm is { } routeKm && !(byDays?.Distance >= routeKm)
+            ? (routeKm, new LoadCheckValue("Distancia de la ruta", routeKm, "km", LoadCheckValueOrigin.Capture))
+            : byDays;
     }
 
     /// <summary>

@@ -922,6 +922,34 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ExpectedConsumption_TwoLoadsOfARouteDay_UseTheRouteKmOnceAndNotTheKmPerDay()
+    {
+        var vehicle = await SetUpDriverWithVehicleAsync();
+        await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-5), 200m, 25m);
+        foreach (var (time, odometer) in new[] { ("08:00", 12000), ("14:00", 12300) })
+        {
+            var body = VehicleBody(vehicle.Id);
+            body["loadTime"] = time;
+            body["odometer"] = odometer;
+            body["liters"] = 20m;
+            body["routeKm"] = 600m;
+            (await PostLoadAsync("/api/fuel-loads", companyA.Id, body)).EnsureSuccessStatusCode();
+        }
+
+        var saved = await QueryForCompanyAsync(companyA.Id, db => db.Set<LoadCheck>().Where(c => c.Control == LoadControl.ExpectedConsumption).ToListAsync());
+
+        // 600 km ÷ 15 km/L = 40 L expected for the day's 40 L; 120 km/day would have allowed 38.4 L.
+        var ofTheDay = saved.Where(c => c.Values is not null).ToList();
+        Assert.Equal(2, ofTheDay.Count);
+        Assert.All(ofTheDay, c =>
+        {
+            Assert.Equal(LoadCheckResult.Passed, c.Result);
+            Assert.Contains(new LoadCheckValue("Distancia de la ruta", 600m, "km", LoadCheckValueOrigin.Capture), c.Values!);
+            Assert.Contains(new LoadCheckValue("Litros esperados", 40m, "L", LoadCheckValueOrigin.Calculated), c.Values!);
+        });
+    }
+
+    [Fact]
     public async Task ExpectedConsumption_WithinToleranceOrEqualToTheLimit_Passes()
     {
         await SetUpDriverWithVehicleAsync();
