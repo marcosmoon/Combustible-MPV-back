@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223061923_AddFuelLoadRelease";
+    public override string LastMigrationId => "20261224164912_AddClientCountryCode";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -90,6 +90,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("CountryCode")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(2)");
 
                 b.Property<string>("ExternalId")
                     .IsRequired()

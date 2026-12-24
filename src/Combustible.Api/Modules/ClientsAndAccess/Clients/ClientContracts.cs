@@ -1,6 +1,6 @@
 namespace Combustible.Api.Modules.ClientsAndAccess.Clients;
 
-public record ClientResponse(Guid Id, string ExternalId, string Name, DateTimeOffset ActivatedAt);
+public record ClientResponse(Guid Id, string ExternalId, string Name, DateTimeOffset ActivatedAt, string CountryCode);
 
 public record AvailableCompanyResponse(string ExternalId, string Name, string? Rfc);
 

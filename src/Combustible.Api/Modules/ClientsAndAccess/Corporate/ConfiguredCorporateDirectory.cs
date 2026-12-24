@@ -9,7 +9,7 @@ public sealed class ConfiguredCorporateDirectory(IOptions<CorporateDirectoryOpti
     {
         var companies = options.Value.Companies
             .Where(c => !string.IsNullOrWhiteSpace(c.ExternalId) && !string.IsNullOrWhiteSpace(c.Name))
-            .Select(c => new CorporateCompany(c.ExternalId.Trim(), c.Name.Trim()))
+            .Select(c => new CorporateCompany(c.ExternalId.Trim(), c.Name.Trim(), CountryCode: c.CountryCode.Trim()))
             .ToList();
         return Task.FromResult<IReadOnlyList<CorporateCompany>>(companies);
     }

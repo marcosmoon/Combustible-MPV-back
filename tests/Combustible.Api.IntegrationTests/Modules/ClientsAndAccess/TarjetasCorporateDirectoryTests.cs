@@ -32,14 +32,17 @@ public class TarjetasCorporateDirectoryTests(ApiFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var activeId = Guid.NewGuid();
         var inactiveId = Guid.NewGuid();
+        var mexico = Guid.NewGuid();
 
         // Stand-in for the corporate table, only with the columns the directory reads.
         await db.Database.ExecuteSqlRawAsync(
-            "CREATE TABLE dbo.Customers (Id uniqueidentifier NOT NULL, Name varchar(250) NOT NULL, RFC varchar(20) NULL, Active bit NOT NULL)");
+            "CREATE TABLE dbo.Customers (Id uniqueidentifier NOT NULL, Name varchar(250) NOT NULL, RFC varchar(20) NULL, Active bit NOT NULL, IdNationality uniqueidentifier NULL); " +
+            "CREATE TABLE dbo.CatNationalities (Id uniqueidentifier NOT NULL, CountryCode varchar(10) NULL)");
         try
         {
+            await db.Database.ExecuteSqlAsync($"INSERT INTO dbo.CatNationalities VALUES ({mexico}, 'MX')");
             await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO dbo.Customers VALUES ({activeId}, 'Activa ', 'AAA010101AAA', 1), ({inactiveId}, 'Inactiva', NULL, 0)");
+                $"INSERT INTO dbo.Customers VALUES ({activeId}, 'Activa ', 'AAA010101AAA', 1, {mexico}), ({inactiveId}, 'Inactiva', NULL, 0, NULL)");
 
             var options = new DbContextOptionsBuilder<CorporateDbContext>().UseSqlServer(ApiFactory.ConnectionString).Options;
             await using var corporate = new CorporateDbContext(options);
@@ -49,10 +52,11 @@ public class TarjetasCorporateDirectoryTests(ApiFactory factory)
             Assert.Equal(activeId.ToString(), company.ExternalId);
             Assert.Equal("Activa", company.Name);
             Assert.Equal("AAA010101AAA", company.Rfc);
+            Assert.Equal("MX", company.CountryCode);
         }
         finally
         {
-            await db.Database.ExecuteSqlRawAsync("DROP TABLE dbo.Customers");
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE dbo.Customers; DROP TABLE dbo.CatNationalities");
         }
     }
 

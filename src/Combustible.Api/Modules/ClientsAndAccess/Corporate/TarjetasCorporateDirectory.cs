@@ -15,13 +15,17 @@ public sealed class TarjetasCorporateDirectory(CorporateDbContext db) : ICorpora
     public Task<IReadOnlyList<CorporateCompany>> ListCompaniesAsync(CancellationToken cancellationToken) =>
         QueryAsync(async () =>
         {
-            var customers = await db.Customers
-                .AsNoTracking()
-                .Where(c => c.Active)
+            var customers = await (
+                from customer in db.Customers.AsNoTracking()
+                where customer.Active
+                join nationality in db.Nationalities.AsNoTracking()
+                    on customer.IdNationality equals (Guid?)nationality.Id into nationalities
+                from nationality in nationalities.DefaultIfEmpty()
+                select new { customer.Id, customer.Name, customer.Rfc, CountryCode = nationality == null ? null : nationality.CountryCode })
                 .ToListAsync(cancellationToken);
 
             return (IReadOnlyList<CorporateCompany>)customers
-                .Select(c => new CorporateCompany(c.Id.ToString(), Shorten(c.Name.Trim()), c.Rfc?.Trim()))
+                .Select(c => new CorporateCompany(c.Id.ToString(), Shorten(c.Name.Trim()), c.Rfc?.Trim(), c.CountryCode?.Trim()))
                 .ToList();
         });
 

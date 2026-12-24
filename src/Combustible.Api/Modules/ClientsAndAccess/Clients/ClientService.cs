@@ -19,6 +19,9 @@ public class ClientService(
     public const string DuplicateMessage = "La empresa ya está activada.";
     public const string NotInDirectoryMessage = "La empresa no existe en la corporativa.";
 
+    public const string NoCountryMessage = "La empresa no tiene país configurado en la corporativa.";
+    public const string UnsupportedCountryMessage = "El servicio todavía no opera en el país de la empresa. Por ahora solo México.";
+
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
@@ -26,7 +29,7 @@ public class ClientService(
         await db.Set<Client>()
             .AsNoTracking()
             .OrderBy(c => c.Name).ThenBy(c => c.Id)
-            .Select(c => new ClientResponse(c.Id, c.ExternalId, c.Name, c.ActivatedAt))
+            .Select(c => new ClientResponse(c.Id, c.ExternalId, c.Name, c.ActivatedAt, c.CountryCode))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AvailableCompanyResponse>> ListAvailableAsync(CancellationToken cancellationToken)
@@ -71,12 +74,22 @@ public class ClientService(
             return ActivateClientOutcome.Conflict(DuplicateMessage);
         }
 
+        var countryCode = company.CountryCode?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(countryCode) || !SupportedCountries.IsSupported(countryCode))
+        {
+            return ActivateClientOutcome.Invalid(new Dictionary<string, string[]>
+            {
+                ["externalId"] = [string.IsNullOrEmpty(countryCode) ? NoCountryMessage : UnsupportedCountryMessage],
+            });
+        }
+
         var now = timeProvider.GetUtcNow();
         var client = new Client
         {
             Id = Guid.NewGuid(),
             ExternalId = company.ExternalId,
             Name = company.Name,
+            CountryCode = countryCode,
             ActivatedAt = now,
             ActivatedBy = currentUser.Name,
         };
@@ -113,7 +126,7 @@ public class ClientService(
             return ActivateClientOutcome.Conflict(DuplicateMessage);
         }
 
-        return ActivateClientOutcome.Created(new ClientResponse(client.Id, client.ExternalId, client.Name, client.ActivatedAt));
+        return ActivateClientOutcome.Created(new ClientResponse(client.Id, client.ExternalId, client.Name, client.ActivatedAt, client.CountryCode));
     }
 
     public async Task<ClientSettingsResponse?> GetSettingsAsync(Guid clientId, CancellationToken cancellationToken) =>
