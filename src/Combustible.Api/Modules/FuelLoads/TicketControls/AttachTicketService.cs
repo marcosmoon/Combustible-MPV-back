@@ -55,7 +55,7 @@ public class AttachTicketService(
         // An unauthorized load keeps its "Carga no autorizada." checks: it is outside every reconciliation control.
         if (load.Authorization == LoadAuthorization.Authorized)
         {
-            var settings = await companySettings.GetAsync(load.CompanyId, cancellationToken);
+            var settings = load.Snapshot?.Settings ?? await companySettings.GetAsync(load.CompanyId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await ticketControls.ReevaluateAmountAndDeadlineAsync(load, settings, cancellationToken);
             await ticketControls.ReevaluateDuplicatesAsync(uuid, cancellationToken);

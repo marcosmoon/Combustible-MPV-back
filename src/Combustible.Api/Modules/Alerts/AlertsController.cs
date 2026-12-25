@@ -65,7 +65,7 @@ public class AlertsController(CurrentCompany currentCompany, AlertService servic
             ["Fecha", "Hora", "Placa", "Conductor", "Control", "Severidad", "Informativa", "Regla", "Estado", "Motivo de la revisión", "Comentario", "Revisó", "Fecha de revisión"],
             alerts.Select(a => (IReadOnlyList<object?>)
             [
-                a.LoadDate, a.LoadTime, a.VehiclePlate, a.DriverName, ExportLabels.Control(a.Control), ExportLabels.Severity(a.Severity), a.Informative,
+                a.LoadDate, a.LoadTime, a.VehiclePlate, a.DriverName, a.Unauthorized ? $"Carga no autorizada: {string.Join(", ", a.Reasons.Select(ExportLabels.Control))}" : ExportLabels.Control(a.Control), ExportLabels.Severity(a.Severity), a.Informative,
                 a.Formula, ExportLabels.ReviewStatus(a.Status), ExportLabels.ReviewReason(a.ReviewReason), a.ReviewNote, a.ReviewedBy, a.ReviewedAt,
             ]));
     }

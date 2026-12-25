@@ -50,27 +50,28 @@ public class TicketDeadlineSweeper(IServiceScopeFactory scopeFactory, TimeProvid
     {
         var today = MexicoTime.Today(timeProvider);
         var alerted = 0;
-        int batch;
+        var notDue = 0;
+        (int Read, int Alerted) batch;
         do
         {
-            batch = await SweepBatchAsync(companyId, today, cancellationToken);
-            alerted += batch;
+            batch = await SweepBatchAsync(companyId, today, notDue, cancellationToken);
+            alerted += batch.Alerted;
+            notDue += batch.Read - batch.Alerted;
         }
-        while (batch == BatchSize && !cancellationToken.IsCancellationRequested);
+        while (batch.Read == BatchSize && !cancellationToken.IsCancellationRequested);
 
         return alerted;
     }
 
-    private async Task<int> SweepBatchAsync(Guid companyId, DateOnly today, CancellationToken cancellationToken)
+    private async Task<(int Read, int Alerted)> SweepBatchAsync(Guid companyId, DateOnly today, int skip, CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
         scope.ServiceProvider.GetRequiredService<CompanyScope>().Use(companyId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var settings = await scope.ServiceProvider.GetRequiredService<CompanySettingsService>().GetAsync(companyId, cancellationToken);
 
-        // Without a ticket and past load date + deadline: LoadDate < today - days. Loads that are not authorized keep their
-        // "Carga no autorizada." check, so they are not part of the sweep.
-        var cutoff = today.AddDays(-settings.TicketDeadlineDays);
+        // Each load has the deadline it was captured with, so every pending one is read and the due ones are alerted.
+        // Loads that are not authorized keep their "Carga no autorizada." check, so they are not part of the sweep.
         var pending = await (
             from check in db.Set<LoadCheck>()
             join load in db.Set<FuelLoad>() on check.FuelLoadId equals load.Id
@@ -78,25 +79,30 @@ public class TicketDeadlineSweeper(IServiceScopeFactory scopeFactory, TimeProvid
                 && check.Result != LoadCheckResult.Alert
                 && load.TicketUuid == null
                 && load.Authorization == LoadAuthorization.Authorized
-                && load.LoadDate < cutoff
+                && load.LoadDate < today
             orderby load.LoadDate, check.Id
-            select new { Check = check, load.LoadDate })
+            select new { Check = check, load.LoadDate, load.Snapshot })
+            .Skip(skip)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
 
-        foreach (var item in pending)
+        var due = pending
+            .Select(p => new { p.Check, p.LoadDate, Days = p.Snapshot?.Settings.TicketDeadlineDays ?? settings.TicketDeadlineDays })
+            .Where(p => p.LoadDate < today.AddDays(-p.Days))
+            .ToList();
+        foreach (var item in due)
         {
             var input = new ControlInput(
                 null,
                 null,
                 LoadDate: item.LoadDate,
-                TicketDeadlineDays: settings.TicketDeadlineDays,
+                TicketDeadlineDays: item.Days,
                 Today: today);
             var outcome = FuelControls.CheckTicketDeadline(input);
             item.Check.Apply(outcome);
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return pending.Count;
+        return (pending.Count, due.Count);
     }
 }

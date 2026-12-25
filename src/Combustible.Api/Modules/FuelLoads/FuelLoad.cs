@@ -74,6 +74,9 @@ public class FuelLoad
     /// <summary>Unauthorized when a blocking pre-authorization control alerted; such a load is not reconciled.</summary>
     public LoadAuthorization Authorization { get; set; }
 
+    /// <summary>What the load was evaluated with; <c>null</c> only for loads captured before this field existed.</summary>
+    public LoadSnapshot? Snapshot { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public required string CreatedBy { get; init; }

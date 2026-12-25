@@ -127,7 +127,7 @@ public class LoadCheck
         }
     }
 
-    public void MarkReviewed(AlertReviewReason reason, string note, string reviewedBy, DateTimeOffset reviewedAt)
+    public void MarkReviewed(AlertReviewReason reason, string? note, string reviewedBy, DateTimeOffset reviewedAt)
     {
         ReviewStatus = AlertReviewStatus.Reviewed;
         ReviewReason = reason;
