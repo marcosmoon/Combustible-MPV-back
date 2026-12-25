@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Combustible.Api.Modules.ClientsAndAccess.Clients;
 using Combustible.Api.Modules.Fleet.Drivers;
 using Combustible.Api.Modules.Fleet.Vehicles;
@@ -34,6 +36,10 @@ public class FuelLoadConfiguration : IEntityTypeConfiguration<FuelLoad>
         builder.Property(l => l.RouteKm).HasPrecision(7, 2);
         builder.Property(l => l.TicketUuid).HasMaxLength(36);
         builder.Property(l => l.TicketAmount).HasPrecision(10, 2);
+        builder.Property(l => l.Snapshot)
+            .HasConversion(
+                snapshot => JsonSerializer.Serialize(snapshot, JsonSerializerOptions.Web),
+                json => JsonSerializer.Deserialize<LoadSnapshot>(json, JsonSerializerOptions.Web));
         builder.Property(l => l.Authorization).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(100);
 

@@ -26,7 +26,7 @@ public class LoadCheckConfiguration : IEntityTypeConfiguration<LoadCheck>
             t.HasCheckConstraint(
                 "CK_LoadChecks_Review",
                 "([ReviewStatus] = 'Open' AND [ReviewReason] IS NULL AND [ReviewNote] IS NULL AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL) "
-                + "OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewReason] IS NOT NULL AND [ReviewNote] IS NOT NULL AND LEN([ReviewNote]) > 0 "
+                + "OR ([ReviewStatus] = 'Reviewed' AND [Result] = 'Alert' AND [ReviewReason] IS NOT NULL AND ([ReviewNote] IS NULL OR LEN([ReviewNote]) > 0) "
                 + "AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL)");
         });
 

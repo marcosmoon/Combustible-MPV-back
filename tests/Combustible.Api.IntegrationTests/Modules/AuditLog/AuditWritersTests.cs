@@ -324,13 +324,13 @@ public class AuditWritersTests(ApiFactory factory) : IAsyncLifetime
         var dispatcherA = await scenario.DispatcherOfAsync(scenario.CompanyA, "ana@empresa-a.mx");
         await ClearEntriesAsync();
 
-        var noNote = await ReviewAsync(scenario.Superadmin, CompanyA, alertA, " ", "Justified");
+        var longNote = await ReviewAsync(scenario.Superadmin, CompanyA, alertA, new string('x', 141), "Justified");
         var noReason = await ReviewAsync(scenario.Superadmin, CompanyA, alertA, "Nota", null);
         var foreign = await ReviewAsync(dispatcherA, null, alertB, "Intento", "Justified");
         var foreignReopen = await Send(dispatcherA, HttpMethod.Put, $"/api/alerts/{alertB}/reopen", null);
         var unknown = await ReviewAsync(scenario.Superadmin, CompanyA, Guid.NewGuid(), "Nota", "Justified");
 
-        Assert.Equal(HttpStatusCode.BadRequest, noNote.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, longNote.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, noReason.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, foreignReopen.StatusCode);

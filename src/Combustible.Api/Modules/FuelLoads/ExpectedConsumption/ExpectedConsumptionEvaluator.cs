@@ -39,7 +39,7 @@ public class ExpectedConsumptionEvaluator(
         var loads = await db.Set<FuelLoad>()
             .AsNoTracking()
             .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate == date)
-            .Select(l => new { l.Id, l.CompanyId, l.DriverId, l.Liters, l.CreatedAt, l.RouteKm })
+            .Select(l => new { l.Id, l.CompanyId, l.DriverId, l.Liters, l.CreatedAt, l.RouteKm, l.Snapshot, l.VehicleCorrectedAt })
             .ToListAsync(cancellationToken);
         if (loads.Count == 0)
         {
@@ -51,8 +51,11 @@ public class ExpectedConsumptionEvaluator(
             .Select(l => (DateOnly?)l.LoadDate)
             .MaxAsync(cancellationToken);
         var companyId = loads[0].CompanyId;
-        var specs = await vehicleSpecs.GetAsync(vehicleId, cancellationToken);
-        var settings = await companySettings.GetAsync(companyId, cancellationToken);
+        // The day keeps the values of its first captured load: neither a later load of the same day nor one moved here
+        // from another vehicle changes them.
+        var snapshot = loads.OrderBy(l => l.VehicleCorrectedAt != null).ThenBy(l => l.CreatedAt).ThenBy(l => l.Id).First().Snapshot;
+        var specs = snapshot is null ? await vehicleSpecs.GetAsync(vehicleId, cancellationToken) : snapshot.Vehicle;
+        var settings = snapshot?.Settings ?? await companySettings.GetAsync(companyId, cancellationToken);
 
         var input = new ControlInput(
             loads[0].DriverId,

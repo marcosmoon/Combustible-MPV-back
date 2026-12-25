@@ -82,7 +82,7 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogSer
             .ToListAsync(cancellationToken);
 
         return Outcome<PagedResponse<AlertResponse>>.Ok(new PagedResponse<AlertResponse>(
-            rows.Select(ToResponse).ToList(),
+            await ToResponsesAsync(rows, cancellationToken),
             page,
             pageSize,
             total));
@@ -97,13 +97,9 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogSer
             errors["reason"] = ["Elige el motivo de la revisión."];
         }
 
-        if (string.IsNullOrEmpty(note))
+        if (note is { Length: > MaxNoteLength })
         {
-            errors["note"] = ["El motivo es obligatorio."];
-        }
-        else if (note.Length > MaxNoteLength)
-        {
-            errors["note"] = [$"El motivo no puede pasar de {MaxNoteLength} caracteres."];
+            errors["note"] = [$"El comentario no puede pasar de {MaxNoteLength} caracteres."];
         }
 
         var check = await FindAlertAsync(checkId, cancellationToken);
@@ -118,7 +114,7 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogSer
         }
 
         var before = ReviewValues.From(check);
-        check.MarkReviewed(request.Reason!.Value, note!, currentUser.Name, timeProvider.GetUtcNow());
+        check.MarkReviewed(request.Reason!.Value, string.IsNullOrEmpty(note) ? null : note, currentUser.Name, timeProvider.GetUtcNow());
         auditLog.Record(
             check.CompanyId,
             AuditAction.Reviewed,
@@ -161,28 +157,37 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogSer
     private async Task<Outcome<AlertResponse>> GetAsync(Guid checkId, CancellationToken cancellationToken)
     {
         var row = await Rows().SingleAsync(r => r.Check.Id == checkId, cancellationToken);
-        return Outcome<AlertResponse>.Ok(ToResponse(row));
+        return Outcome<AlertResponse>.Ok((await ToResponsesAsync([row], cancellationToken))[0]);
     }
 
     /// <summary>The company query filters make the check of another company invisible, so it is a 404 like a check that is not an alert.</summary>
     private async Task<LoadCheck?> FindAlertAsync(Guid checkId, CancellationToken cancellationToken) =>
-        await (from c in db.Set<LoadCheck>()
-               join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
-               where c.Id == checkId && c.Result == LoadCheckResult.Alert && l.Authorization == LoadAuthorization.Authorized
-               select c)
-            .SingleOrDefaultAsync(cancellationToken);
+        await AlertChecks.Listed(db).SingleOrDefaultAsync(c => c.Id == checkId, cancellationToken);
 
     private IQueryable<Row> Rows() =>
-        from c in db.Set<LoadCheck>().AsNoTracking()
+        from c in AlertChecks.Listed(db).AsNoTracking()
         join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
         join v in db.Set<Vehicle>() on l.VehicleId equals v.Id into vehicles
         from v in vehicles.DefaultIfEmpty()
         join d in db.Set<Driver>() on l.DriverId equals d.Id into drivers
         from d in drivers.DefaultIfEmpty()
-        where c.Result == LoadCheckResult.Alert && l.Authorization == LoadAuthorization.Authorized
         select new Row { Check = c, Load = l, VehiclePlate = v.Plate, DriverName = d.Name };
 
-    private static AlertResponse ToResponse(Row row) => new(
+    private async Task<List<AlertResponse>> ToResponsesAsync(IReadOnlyList<Row> rows, CancellationToken cancellationToken)
+    {
+        var unauthorized = rows.Where(r => r.Load.Authorization == LoadAuthorization.Unauthorized).Select(r => r.Load.Id).ToList();
+        var reasons = (await db.Set<LoadCheck>()
+                    .AsNoTracking()
+                    .Where(c => unauthorized.Contains(c.FuelLoadId) && c.Result == LoadCheckResult.Alert)
+                    .Select(c => new { c.FuelLoadId, c.Control })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(c => c.FuelLoadId, c => c.Control);
+        return rows
+            .Select(r => ToResponse(r, [.. reasons[r.Load.Id].Order()]))
+            .ToList();
+    }
+
+    private static AlertResponse ToResponse(Row row, IReadOnlyList<LoadControl> reasons) => new(
         row.Check.Id,
         row.Load.Id,
         row.Load.LoadDate,
@@ -200,7 +205,9 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogSer
         row.Check.ReviewReason,
         row.Check.ReviewNote,
         row.Check.ReviewedAt,
-        row.Check.ReviewedBy);
+        row.Check.ReviewedBy,
+        row.Load.Authorization == LoadAuthorization.Unauthorized,
+        reasons);
 
     /// <summary>The review columns of an alert, kept before and after a review or reopen for the change log.</summary>
     private sealed record ReviewValues(AlertReviewStatus ReviewStatus, AlertReviewReason? ReviewReason, string? ReviewNote)

@@ -390,15 +390,18 @@ public partial class FuelLoadsTests
     }
 
     [Fact]
-    public async Task Sweep_FromTheRegisteredService_UsesTheSystemClockAndTheCurrentSettings()
+    public async Task Sweep_FromTheRegisteredService_UsesTheSystemClockAndTheDeadlineOfTheCapture()
     {
         var load = await CaptureTicketLoadAsync(companyA.Id, Today.AddDays(-3), 500m, null);
         Assert.Equal(LoadCheckResult.NotEvaluated, ControlOf(load, LoadControl.TicketDeadline).Result);
         await UpdateTicketSettingsAsync(companyA.Id, deadlineDays: 1, tolerance: 1m);
+        var sweeper = factory.Services.GetRequiredService<TicketDeadlineSweeper>();
 
-        var alerted = await factory.Services.GetRequiredService<TicketDeadlineSweeper>().SweepAsync(CancellationToken.None);
+        // Shortening the deadline later does not alert a load captured with the longer one.
+        Assert.Equal(0, await sweeper.SweepAsync(CancellationToken.None));
 
-        Assert.Equal(1, alerted);
+        // It still alerts once its own five days are over.
+        Assert.Equal(1, await SweeperAt(Today.AddDays(3)).SweepAsync(CancellationToken.None));
         Assert.Equal(LoadCheckResult.Alert, (await StoredCheckAsync(companyA.Id, load.Id, LoadControl.TicketDeadline)).Result);
     }
 

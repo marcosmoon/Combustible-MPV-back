@@ -20,7 +20,7 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task List_ReturnsOnlyAlertsOfAuthorizedLoads()
+    public async Task List_ReturnsEveryAlertOfAuthorizedLoadsAndOnePerUnauthorizedLoad()
     {
         var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
         var driverId = await scenario.CreateDriverAsync(scenario.CompanyA, "Ana", vehicle.Id);
@@ -31,12 +31,21 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
             Today,
             driverId: driverId,
             checks: [SeedCheck.Alert(LoadControl.TankCapacity, LoadCheckSeverity.Critical, id: alertId), SeedCheck.Passed(LoadControl.FuelPrice), new SeedCheck(LoadControl.Schedule, LoadCheckResult.NotEvaluated)]);
-        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, authorized: false, checks: [SeedCheck.Alert(LoadControl.AmountCap, LoadCheckSeverity.Critical)]);
+        var blocked = await scenario.SeedLoadAsync(
+            scenario.CompanyA,
+            vehicle.Id,
+            Today,
+            authorized: false,
+            checks: [SeedCheck.Alert(LoadControl.AmountCap, LoadCheckSeverity.Critical), SeedCheck.Alert(LoadControl.FuelPrice, LoadCheckSeverity.Medium)]);
 
         var page = await ListAsync(scenario.CompanyA.Id, "");
 
-        var item = Assert.Single(page.Items);
-        Assert.Equal(1, page.Total);
+        Assert.Equal(2, page.Total);
+        var unauthorized = Assert.Single(page.Items, a => a.Unauthorized);
+        Assert.Equal(blocked.Id, unauthorized.LoadId);
+        Assert.Equal(LoadCheckSeverity.Critical, unauthorized.Severity);
+        Assert.Equal([LoadControl.AmountCap, LoadControl.FuelPrice], unauthorized.Reasons);
+        var item = Assert.Single(page.Items, a => !a.Unauthorized);
         Assert.Equal(alertId, item.CheckId);
         Assert.Equal(load.Id, item.LoadId);
         Assert.Equal("ABC-123", item.VehiclePlate);
@@ -219,16 +228,16 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Review_WithoutANote_ReturnsBadRequestOnNote(string? note)
+    public async Task Review_WithoutANote_IsAccepted_AndStoresNoNote(string? note)
     {
         var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
         var checkId = await SeedAlertAsync(vehicle.Id, Today, LoadCheckSeverity.Critical);
 
         var response = await ReviewAsync(scenario.Superadmin, scenario.CompanyA.Id, checkId, note);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("note", (await ReportScenario.ReadAnyAsync<ProblemResponse>(response)).Errors.Keys);
-        Assert.Equal(AlertReviewStatus.Open, (await scenario.StoredCheckAsync(scenario.CompanyA.Id, checkId)).ReviewStatus);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await scenario.StoredCheckAsync(scenario.CompanyA.Id, checkId);
+        Assert.Equal((AlertReviewStatus.Reviewed, (string?)null), (stored.ReviewStatus, stored.ReviewNote));
     }
 
     [Fact]
@@ -281,11 +290,9 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
         var passedId = Guid.NewGuid();
         var notEvaluatedId = Guid.NewGuid();
         await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, checks: [new SeedCheck(LoadControl.FuelPrice, LoadCheckResult.Passed, Id: passedId), new SeedCheck(LoadControl.Schedule, LoadCheckResult.NotEvaluated, Id: notEvaluatedId)]);
-        var unauthorized = Guid.NewGuid();
-        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, authorized: false, checks: [SeedCheck.Alert(LoadControl.AmountCap, LoadCheckSeverity.Critical, id: unauthorized)]);
         var open = await SeedAlertAsync(vehicle.Id, Today, LoadCheckSeverity.Medium);
 
-        foreach (var id in new[] { passedId, notEvaluatedId, unauthorized, Guid.NewGuid() })
+        foreach (var id in new[] { passedId, notEvaluatedId, Guid.NewGuid() })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await ReviewAsync(scenario.Superadmin, scenario.CompanyA.Id, id, "Motivo")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{id}/reopen", scenario.CompanyA.Id)).StatusCode);

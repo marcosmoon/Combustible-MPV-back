@@ -42,12 +42,13 @@ public class VehicleSequenceEvaluator(
 
         var settings = await companySettings.GetAsync(company, cancellationToken);
         var specs = await vehicleSpecs.GetAsync(vehicleId, cancellationToken);
-        var windowMinutes = settings.SplittingWindowHours * 60m;
-        var windowDays = (int)Math.Ceiling(settings.SplittingWindowHours / 24m) + 1;
+        // Each load is judged with its own window, so the candidates cover the widest one a client can set.
+        var windowDays = (int)Math.Ceiling(ClientSettingsDefaults.MaxSplittingWindowHours / 24m) + 1;
 
         var affected = (await LoadsBetweenAsync(vehicleId, position.Date.AddDays(-windowDays), position.Date.AddDays(windowDays), cancellationToken))
             .Where(l => l.Id == position.Id
-                || FuelControls.MinutesBetween(l.LoadDate, l.LoadTime, position.Date, position.Time) <= windowMinutes)
+                || FuelControls.MinutesBetween(l.LoadDate, l.LoadTime, position.Date, position.Time)
+                    <= (l.Snapshot?.Settings ?? settings).SplittingWindowHours * 60m)
             .ToDictionary(l => l.Id);
         var next = await NextLoadAsync(vehicleId, position, cancellationToken);
         if (next is not null)
@@ -61,8 +62,10 @@ public class VehicleSequenceEvaluator(
         }
     }
 
-    private async Task EvaluateAsync(LoadMoment load, VehicleSpecs? specs, CompanySettings settings, CancellationToken cancellationToken)
+    private async Task EvaluateAsync(LoadMoment load, VehicleSpecs? currentSpecs, CompanySettings currentSettings, CancellationToken cancellationToken)
     {
+        var settings = load.Snapshot?.Settings ?? currentSettings;
+        var specs = load.Snapshot is null ? currentSpecs : load.Snapshot.Vehicle;
         var previousOdometer = await PreviousOdometerAsync(load, cancellationToken);
         var windowDays = (int)Math.Ceiling(settings.SplittingWindowHours / 24m) + 1;
         var closest = (await LoadsBetweenAsync(load.VehicleId, load.LoadDate.AddDays(-windowDays), load.LoadDate.AddDays(windowDays), cancellationToken))
@@ -119,7 +122,7 @@ public class VehicleSequenceEvaluator(
         db.Set<FuelLoad>()
             .AsNoTracking()
             .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized && l.LoadDate >= from && l.LoadDate <= to)
-            .Select(l => new LoadMoment(l.Id, l.CompanyId, vehicleId, l.DriverId, l.Liters, l.LoadDate, l.LoadTime, l.CreatedAt, l.Odometer))
+            .Select(l => new LoadMoment(l.Id, l.CompanyId, vehicleId, l.DriverId, l.Liters, l.LoadDate, l.LoadTime, l.CreatedAt, l.Odometer, l.Snapshot))
             .ToListAsync(cancellationToken);
 
     private Task<LoadMoment?> NextLoadAsync(Guid vehicleId, LoadPosition p, CancellationToken cancellationToken) =>
@@ -128,7 +131,7 @@ public class VehicleSequenceEvaluator(
             .Where(l => l.VehicleId == vehicleId && l.Authorization == LoadAuthorization.Authorized)
             .Where(IsAfter(p))
             .OrderBy(l => l.LoadDate).ThenBy(l => l.LoadTime).ThenBy(l => l.CreatedAt).ThenBy(l => l.Id)
-            .Select(l => new LoadMoment(l.Id, l.CompanyId, vehicleId, l.DriverId, l.Liters, l.LoadDate, l.LoadTime, l.CreatedAt, l.Odometer))
+            .Select(l => new LoadMoment(l.Id, l.CompanyId, vehicleId, l.DriverId, l.Liters, l.LoadDate, l.LoadTime, l.CreatedAt, l.Odometer, l.Snapshot))
             .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>Odometer of the latest earlier authorized load of the same vehicle that has one; <c>null</c> when there is none.</summary>
@@ -182,5 +185,6 @@ public class VehicleSequenceEvaluator(
         DateOnly LoadDate,
         TimeOnly LoadTime,
         DateTimeOffset CreatedAt,
-        int? Odometer);
+        int? Odometer,
+        LoadSnapshot? Snapshot);
 }

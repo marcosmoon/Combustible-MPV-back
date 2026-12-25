@@ -137,9 +137,10 @@ public class FuelLoadService(
             CreatedAt = timeProvider.GetUtcNow(),
             CreatedBy = currentUser.Name,
         };
+        var settings = await companySettings.GetAsync(companyId, cancellationToken);
+        load.Snapshot = await SnapshotAsync(load.VehicleId, settings, cancellationToken);
         db.Add(load);
 
-        var settings = await companySettings.GetAsync(companyId, cancellationToken);
         var input = await BuildInputAsync(load, settings, cancellationToken);
 
         // Pre-authorization first: a blocking alert leaves the load unauthorized and it is not reconciled.
@@ -257,7 +258,9 @@ public class FuelLoadService(
             load.DriverId = resolution.DriverId;
         }
 
-        var settings = await companySettings.GetAsync(load.CompanyId, cancellationToken);
+        // The new vehicle brings its own data; the parameters stay the ones of the capture.
+        var settings = load.Snapshot?.Settings ?? await companySettings.GetAsync(load.CompanyId, cancellationToken);
+        load.Snapshot = await SnapshotAsync(load.VehicleId, settings, cancellationToken);
         var input = await BuildInputAsync(load, settings, cancellationToken);
         var preOutcomes = LoadCheckRules.PreAuthorizationControls.ToDictionary(control => control, control => FuelControls.Check(control, input));
         // A load released by hand stays authorized whatever the new vehicle says.
@@ -335,8 +338,11 @@ public class FuelLoadService(
         load.ReleasedBy = currentUser.Name;
         load.ReleaseReason = reason;
 
-        var settings = await companySettings.GetAsync(load.CompanyId, cancellationToken);
-        var input = await BuildInputAsync(load, settings, cancellationToken);
+        load.Snapshot ??= await SnapshotAsync(
+            load.VehicleId,
+            await companySettings.GetAsync(load.CompanyId, cancellationToken),
+            cancellationToken);
+        var input = await BuildInputAsync(load, load.Snapshot.Settings, cancellationToken);
         await ApplyOutcomesAsync(load, ReconciliationOutcomes(load, input), cancellationToken);
         auditLog.Record(
             load.CompanyId,
@@ -414,13 +420,22 @@ public class FuelLoadService(
     private static Outcome<FuelLoadResponse> InvalidVehicle(string message) =>
         Outcome<FuelLoadResponse>.Invalid(new Dictionary<string, string[]> { ["vehicleId"] = [message] });
 
+    private async Task<LoadSnapshot> SnapshotAsync(Guid? vehicleId, CompanySettings settings, CancellationToken cancellationToken)
+    {
+        var specs = vehicleId is { } id ? await vehicleSpecs.GetAsync(id, cancellationToken) : null;
+        if (specs is { KmPerDaySource: VehicleKmPerDaySource.CompanyDefault })
+        {
+            specs = specs with { KmPerDay = settings.DefaultKmPerDay };
+        }
+
+        return new LoadSnapshot(settings, specs);
+    }
+
     private async Task<ControlInput> BuildInputAsync(FuelLoad load, CompanySettings settings, CancellationToken cancellationToken)
     {
         // The effective tank (catalog or adjusted) is read through Fleet's public service and saved as
         // values on the check, so changing the tank later never rewrites earlier loads.
-        var specs = load.VehicleId is { } vehicleId
-            ? await vehicleSpecs.GetAsync(vehicleId, cancellationToken)
-            : null;
+        var specs = load.Snapshot!.Vehicle;
         var reference = specs is null
             ? null
             : await priceLookup.GetReferenceAsync(load.FuelStationId, specs.FuelTypeId, load.LoadDate, cancellationToken);

@@ -281,6 +281,40 @@ public partial class FuelLoadsTests
     }
 
     [Fact]
+    public async Task Sequence_ReevaluatingAnEarlierLoad_UsesTheValuesItWasCapturedWith()
+    {
+        var vehicle = await CreateSequenceVehicleAsync("SEQ-001");
+        await CaptureByVehicleAsync(vehicle.Id, Base.AddDays(-1), "10:00", 9_900, 20m);
+        var first = await CaptureByVehicleAsync(vehicle.Id, Base, "10:00", 10_000, 20m);
+        var before = await StoredCheckAsync(first.Id, LoadControl.ActualYield);
+
+        // Wider splitting window and a different yield; the next load of the same day re-evaluates the first one.
+        await UpdateSequenceSettingsAsync(companyA.Id, windowHours: 10m);
+        await UpdateVehicleAsync(vehicle.Id, 200m, 5m, null);
+        var second = await CaptureByVehicleAsync(vehicle.Id, Base, "13:00", 10_100, 20m);
+
+        Assert.Equal(LoadCheckResult.Passed, (await StoredCheckAsync(first.Id, LoadControl.Splitting)).Result);
+        Assert.Equal(LoadCheckResult.Alert, ControlOf(second, LoadControl.Splitting).Result);
+        var after = await StoredCheckAsync(first.Id, LoadControl.ActualYield);
+        Assert.Equal(before.Result, after.Result);
+        Assert.Equal(before.Values, after.Values);
+    }
+
+    [Fact]
+    public async Task CorrectVehicle_KeepsTheParametersTheLoadWasCapturedWith()
+    {
+        var wrong = await CreateSequenceVehicleAsync("SEQ-001");
+        var right = await CreateSequenceVehicleAsync("SEQ-002");
+        var load = await CaptureByVehicleAsync(wrong.Id, Base, "10:00", 10_000, 20m);
+        await UpdateSequenceSettingsAsync(companyA.Id, start: 9, end: 11);
+
+        var response = await SendAsync(HttpMethod.Put, $"/api/fuel-loads/{load.Id}/vehicle", companyA.Id, new { vehicleId = right.Id });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(LoadCheckResult.Passed, (await StoredCheckAsync(load.Id, LoadControl.Schedule)).Result);
+    }
+
+    [Fact]
     public async Task Sequence_ChangingTheSettingsLater_DoesNotAlterSavedChecks()
     {
         var vehicle = await CreateSequenceVehicleAsync("SEQ-001");

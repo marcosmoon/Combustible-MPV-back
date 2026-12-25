@@ -1105,7 +1105,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ExpectedConsumption_TheReevaluatedGroupUsesTheCurrentSettingsWhileTheOneBeforeIsUntouched()
+    public async Task ExpectedConsumption_TheReevaluatedGroupKeepsTheVehicleDataOfItsCapture()
     {
         var vehicle = await SetUpDriverWithVehicleAsync();
         await CreateLoadAsync("QR0001", station.Id, Today.AddDays(-10), 200m, 25m);
@@ -1119,7 +1119,7 @@ public partial class FuelLoadsTests(ApiFactory factory) : IAsyncLifetime
         var listed = (await ListAsync(companyA.Id, "")).Items.ToDictionary(l => l.Id);
         Assert.Equal(ControlOf(before, LoadControl.ExpectedConsumption).Values, ExpectedConsumptionOf(listed[before.Id]).Values);
         var followingNow = ExpectedConsumptionOf(listed[following.Id]);
-        Assert.Equal(12m, followingNow.Values[3].Value);
+        Assert.Equal(ControlOf(following, LoadControl.ExpectedConsumption).Values![3].Value, followingNow.Values[3].Value);
         Assert.Equal(1m, followingNow.Values[1].Value);
     }
 
