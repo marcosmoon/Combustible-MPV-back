@@ -58,6 +58,7 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(LoadCheckSeverity.Critical, item.Severity);
         Assert.False(item.Informative);
         Assert.Equal("fórmula de prueba", item.Formula);
+        Assert.Equal("Se cargaron más litros de los que caben en el tanque.", item.Description);
         Assert.Equal("Valor", Assert.Single(item.Values).Name);
         Assert.Equal(AlertReviewStatus.Open, item.Status);
         Assert.Null(item.ReviewNote);

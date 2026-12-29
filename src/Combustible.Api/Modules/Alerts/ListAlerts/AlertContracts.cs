@@ -27,7 +27,8 @@ public record AlertResponse(
     DateTimeOffset? ReviewedAt,
     string? ReviewedBy,
     bool Unauthorized,
-    IReadOnlyList<LoadControl> Reasons);
+    IReadOnlyList<LoadControl> Reasons,
+    string Description);
 
 /// <summary>Body of <c>PUT /api/alerts/{checkId}/review</c>.</summary>
 public record ReviewAlertRequest(AlertReviewReason? Reason, string? Note);
