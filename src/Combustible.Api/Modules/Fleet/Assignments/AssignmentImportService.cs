@@ -98,7 +98,7 @@ public class AssignmentImportService(AppDbContext db, AssignmentService assignme
         var name = text?.Trim();
         if (string.IsNullOrEmpty(name))
         {
-            problems.Add($"Falta el {label}.");
+            problems.Add($"Falta {Article(label)} {label}.");
             return null;
         }
 
@@ -108,13 +108,16 @@ public class AssignmentImportService(AppDbContext db, AssignmentService assignme
             case 1:
                 return matches[0].Id;
             case 0:
-                problems.Add($"No existe el {label} «{name}».");
+                problems.Add($"No existe {Article(label)} {label} «{name}».");
                 return null;
             default:
-                problems.Add($"Hay más de un {label} llamado «{name}».");
+                problems.Add($"Hay más de {(label == "ruta" ? "una ruta llamada" : $"un {label} llamado")} «{name}».");
                 return null;
         }
     }
+
+    // "ruta" is the only feminine label.
+    private static string Article(string label) => label == "ruta" ? "la" : "el";
 
     private static string MessageOf(Outcome<AssignmentResponse> outcome) =>
         outcome.Errors is { Count: > 0 } errors
