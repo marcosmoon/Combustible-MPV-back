@@ -1,9 +1,8 @@
 using Combustible.Api.Data;
-using Combustible.Api.Modules.FuelLoads;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace Combustible.Api.Modules.Alerts;
+namespace Combustible.Api.Modules.FuelLoads;
 
 /// <summary>Which checks are alerts of their own.</summary>
 public static class AlertChecks

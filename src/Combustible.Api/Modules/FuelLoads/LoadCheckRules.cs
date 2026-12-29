@@ -14,7 +14,8 @@ public record LoadCheckResponse(
     AlertReviewReason? ReviewReason,
     string? ReviewNote,
     DateTimeOffset? ReviewedAt,
-    string? ReviewedBy);
+    string? ReviewedBy,
+    bool Reviewable);
 
 public static class LoadCheckRules
 {
@@ -73,7 +74,9 @@ public static class LoadCheckRules
             : LoadCheckResult.Passed;
     }
 
-    public static List<LoadCheckResponse> ToResponses(IEnumerable<LoadCheck> checks) =>
+    /// <param name="checks">The checks of one load.</param>
+    /// <param name="alertIds">The checks that are alerts of their own (<see cref="AlertChecks.Listed"/>): only those can be reviewed.</param>
+    public static List<LoadCheckResponse> ToResponses(IEnumerable<LoadCheck> checks, IReadOnlySet<Guid> alertIds) =>
         checks
             .OrderBy(c => c.Control)
             .Select(c => new LoadCheckResponse(
@@ -88,7 +91,8 @@ public static class LoadCheckRules
                 c.ReviewReason,
                 c.ReviewNote,
                 c.ReviewedAt,
-                c.ReviewedBy))
+                c.ReviewedBy,
+                alertIds.Contains(c.Id)))
             .ToList();
 
     /// <summary>The amount cap the load was evaluated against, saved in the values of its amount cap check; <c>null</c> when that check was not evaluated.</summary>
