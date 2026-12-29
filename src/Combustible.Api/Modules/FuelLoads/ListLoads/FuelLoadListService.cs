@@ -62,9 +62,10 @@ public class FuelLoadListService(AppDbContext db)
                 .Where(c => loadIds.Contains(c.FuelLoadId))
                 .ToListAsync(cancellationToken))
             .ToLookup(c => c.FuelLoadId);
+        var alertIds = await AlertChecks.Listed(db).Where(c => loadIds.Contains(c.FuelLoadId)).Select(c => c.Id).ToHashSetAsync(cancellationToken);
 
         return Outcome<PagedResponse<FuelLoadResponse>>.Ok(new PagedResponse<FuelLoadResponse>(
-            rows.Select(r => ToResponse(r, checksByLoad[r.Load.Id])).ToList(),
+            rows.Select(r => ToResponse(r, checksByLoad[r.Load.Id], alertIds)).ToList(),
             page,
             pageSize,
             total));
@@ -80,10 +81,11 @@ public class FuelLoadListService(AppDbContext db)
         }
 
         var checks = await db.Set<LoadCheck>().AsNoTracking().Where(c => c.FuelLoadId == loadId).ToListAsync(cancellationToken);
-        return ToResponse(row, checks);
+        var alerts = await AlertChecks.Listed(db).Where(c => c.FuelLoadId == loadId).Select(c => c.Id).ToHashSetAsync(cancellationToken);
+        return ToResponse(row, checks, alerts);
     }
 
-    private static FuelLoadResponse ToResponse(Row row, IEnumerable<LoadCheck> checks) => new(
+    private static FuelLoadResponse ToResponse(Row row, IEnumerable<LoadCheck> checks, IReadOnlySet<Guid> alertIds) => new(
         row.Load.Id,
         row.Load.CardNumber,
         row.Load.FuelStationId,
@@ -110,7 +112,7 @@ public class FuelLoadListService(AppDbContext db)
         LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
         LoadCheckRules.AmountCapOf(checks),
         checks.Count(c => c.Result == LoadCheckResult.Alert),
-        LoadCheckRules.ToResponses(checks),
+        LoadCheckRules.ToResponses(checks, alertIds),
         row.Load.VehicleCorrected,
         row.Load.ReleasedAt,
         row.Load.ReleasedBy,

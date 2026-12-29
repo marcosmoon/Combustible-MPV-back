@@ -45,6 +45,8 @@ public class AlertsTests(ApiFactory factory) : IAsyncLifetime
         Assert.Equal(blocked.Id, unauthorized.LoadId);
         Assert.Equal(LoadCheckSeverity.Critical, unauthorized.Severity);
         Assert.Equal([LoadControl.AmountCap, LoadControl.FuelPrice], unauthorized.Reasons);
+        var detail = await ReportScenario.ReadAsync<FuelLoadResponse>(await scenario.Send(scenario.Superadmin, HttpMethod.Get, $"/api/fuel-loads/{blocked.Id}", scenario.CompanyA.Id));
+        Assert.Equal(unauthorized.CheckId, Assert.Single(detail.Checks, c => c.Reviewable).Id);
         var item = Assert.Single(page.Items, a => !a.Unauthorized);
         Assert.Equal(alertId, item.CheckId);
         Assert.Equal(load.Id, item.LoadId);

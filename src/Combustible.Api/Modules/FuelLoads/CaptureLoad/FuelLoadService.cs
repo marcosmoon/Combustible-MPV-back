@@ -183,7 +183,8 @@ public class FuelLoadService(
 
         await db.SaveChangesAsync(cancellationToken);
         var savedChecks = await db.Set<LoadCheck>().AsNoTracking().Where(c => c.FuelLoadId == load.Id).ToListAsync(cancellationToken);
-        var response = ToResponse(load, stationName, resolution, savedChecks);
+        var alertIds = await AlertChecks.Listed(db).Where(c => c.FuelLoadId == load.Id).Select(c => c.Id).ToHashSetAsync(cancellationToken);
+        var response = ToResponse(load, stationName, resolution, savedChecks, alertIds);
 
         if (persist)
         {
@@ -484,7 +485,8 @@ public class FuelLoadService(
         FuelLoad load,
         string stationName,
         DriverResolution resolution,
-        IReadOnlyList<LoadCheck> checks) => new(
+        IReadOnlyList<LoadCheck> checks,
+        IReadOnlySet<Guid> alertIds) => new(
         load.Id,
         load.CardNumber,
         load.FuelStationId,
@@ -511,7 +513,7 @@ public class FuelLoadService(
         LoadCheckRules.Evaluation(checks.Select(c => c.Result)),
         LoadCheckRules.AmountCapOf(checks),
         checks.Count(c => c.Result == LoadCheckResult.Alert),
-        LoadCheckRules.ToResponses(checks),
+        LoadCheckRules.ToResponses(checks, alertIds),
         load.VehicleCorrected,
         load.ReleasedAt,
         load.ReleasedBy,

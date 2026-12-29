@@ -49,7 +49,7 @@ public class LoadCheckRulesTests
             Check(LoadControl.TicketAmount),
         };
 
-        var responses = LoadCheckRules.ToResponses(checks);
+        var responses = LoadCheckRules.ToResponses(checks, new HashSet<Guid>());
 
         Assert.Equal(
             LoadCheckRules.Controls,
