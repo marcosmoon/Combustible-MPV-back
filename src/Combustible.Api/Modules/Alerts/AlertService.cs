@@ -207,7 +207,8 @@ public class AlertService(AppDbContext db, ICurrentUser currentUser, AuditLogSer
         row.Check.ReviewedAt,
         row.Check.ReviewedBy,
         row.Load.Authorization == LoadAuthorization.Unauthorized,
-        reasons);
+        reasons,
+        string.Join(' ', (reasons.Count > 0 ? reasons : [row.Check.Control]).Select(AlertDescriptions.Of)));
 
     /// <summary>The review columns of an alert, kept before and after a review or reopen for the change log.</summary>
     private sealed record ReviewValues(AlertReviewStatus ReviewStatus, AlertReviewReason? ReviewReason, string? ReviewNote)
