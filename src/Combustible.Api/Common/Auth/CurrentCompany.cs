@@ -2,6 +2,7 @@ using System.Security.Claims;
 
 using Combustible.Api.Data;
 using Combustible.Api.Modules.ClientsAndAccess.CompanyUsers;
+using Combustible.Api.Modules.Fleet.Drivers;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -33,7 +34,8 @@ public sealed record CurrentCompanyResolution(CurrentCompanyStatus Status, Guid 
 
 /// <summary>
 /// Resolves the company of the current request. A superadmin uses the activated client in X-Company-Id;
-/// a dispatcher uses the company linked to their token <c>sub</c> in CompanyUsers and the header is ignored.
+/// a dispatcher uses the company linked to their token <c>sub</c> in CompanyUsers and a driver the one of their
+/// driver record; for both the header is ignored.
 /// </summary>
 public class CurrentCompany(AppDbContext db, IHttpContextAccessor httpContextAccessor)
 {
@@ -66,7 +68,32 @@ public class CurrentCompany(AppDbContext db, IHttpContextAccessor httpContextAcc
             return await ResolveLinkedCompanyAsync(user.FindFirstValue("sub"), cancellationToken);
         }
 
+        if (user.IsInRole(Roles.Driver))
+        {
+            return await ResolveDriverCompanyAsync(user.FindFirstValue("sub"), cancellationToken);
+        }
+
         return CurrentCompanyResolution.NotLinked();
+    }
+
+    private async Task<CurrentCompanyResolution> ResolveDriverCompanyAsync(string? subject, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            return CurrentCompanyResolution.NotLinked();
+        }
+
+        // The company is not known yet, so the company filter of Driver cannot apply.
+        var companyId = await db.Set<Driver>()
+            .IgnoreQueryFilters()
+            .Where(driver => driver.AppUserId == subject)
+            .Where(driver => db.Clients.Any(client => client.Id == driver.CompanyId))
+            .Select(driver => (Guid?)driver.CompanyId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return companyId is Guid id
+            ? CurrentCompanyResolution.Resolved(id)
+            : CurrentCompanyResolution.NotLinked();
     }
 
     private async Task<CurrentCompanyResolution> ResolveSelectedCompanyAsync(string? value, CancellationToken cancellationToken)

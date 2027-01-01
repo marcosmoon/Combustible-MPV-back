@@ -21,6 +21,12 @@ public interface IIdentityProviderAdmin
     /// <summary>Creates an enabled dispatcher that must change the temporary password at first login.</summary>
     Task<IdentityUserCreation> CreateDispatcherAsync(NewIdentityUser user, CancellationToken cancellationToken);
 
+    /// <summary>The same as <see cref="CreateDispatcherAsync"/> with the driver role of the mobile app.</summary>
+    Task<IdentityUserCreation> CreateDriverAsync(NewIdentityUser user, CancellationToken cancellationToken);
+
+    /// <summary>Deletes the user, which frees the email for a new account. A missing user is ignored.</summary>
+    Task DeleteUserAsync(string externalUserId, CancellationToken cancellationToken);
+
     /// <summary>Disables the user so they can no longer sign in. A missing user is ignored.</summary>
     Task DisableUserAsync(string externalUserId, CancellationToken cancellationToken);
 }

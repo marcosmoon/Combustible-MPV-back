@@ -20,6 +20,9 @@ public class Driver
     /// <summary>The one corporate card of the user used for fuel loads; the user may hold others (corporate, payments).</summary>
     public string? CardNumber { get; set; }
 
+    /// <summary>Keycloak user id of the mobile app account; <c>null</c> while the driver has no access.</summary>
+    public string? AppUserId { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public required string CreatedBy { get; init; }

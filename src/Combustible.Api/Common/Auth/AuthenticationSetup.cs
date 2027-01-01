@@ -27,7 +27,8 @@ public static class AuthenticationSetup
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(Policies.Superadmin, policy => policy.RequireRole(Roles.Superadmin))
-            .AddPolicy(Policies.CompanyScoped, policy => policy.RequireRole(Roles.Superadmin, Roles.Dispatcher));
+            .AddPolicy(Policies.CompanyScoped, policy => policy.RequireRole(Roles.Superadmin, Roles.Dispatcher))
+            .AddPolicy(Policies.Driver, policy => policy.RequireRole(Roles.Driver));
 
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
         services.AddScoped<CurrentCompany>();

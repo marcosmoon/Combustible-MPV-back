@@ -38,7 +38,39 @@ public class KeycloakAdminClient(
 
     private string AdminUrl => $"{Options.BaseUrl.TrimEnd('/')}/admin/realms/{Uri.EscapeDataString(Options.Realm)}";
 
-    public async Task<IdentityUserCreation> CreateDispatcherAsync(NewIdentityUser user, CancellationToken cancellationToken)
+    public Task<IdentityUserCreation> CreateDispatcherAsync(NewIdentityUser user, CancellationToken cancellationToken) =>
+        CreateUserAsync(user, Roles.Dispatcher, cancellationToken);
+
+    public Task<IdentityUserCreation> CreateDriverAsync(NewIdentityUser user, CancellationToken cancellationToken) =>
+        CreateUserAsync(user, Roles.Driver, cancellationToken);
+
+    public async Task DeleteUserAsync(string externalUserId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = await AuthorizedAsync(
+                HttpMethod.Delete,
+                $"{AdminUrl}/users/{Uri.EscapeDataString(externalUserId)}",
+                cancellationToken);
+            using var response = await http.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return;
+            }
+
+            await EnsureSuccessAsync(response, "borrar el usuario", cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new IdentityProviderUnavailableException(Unavailable, ex);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new IdentityProviderUnavailableException(Unavailable, ex);
+        }
+    }
+
+    private async Task<IdentityUserCreation> CreateUserAsync(NewIdentityUser user, string roleName, CancellationToken cancellationToken)
     {
         try
         {
@@ -69,7 +101,7 @@ public class KeycloakAdminClient(
 
             try
             {
-                await AssignDispatcherRoleAsync(userId, cancellationToken);
+                await AssignRoleAsync(userId, roleName, cancellationToken);
             }
             catch
             {
@@ -116,7 +148,7 @@ public class KeycloakAdminClient(
         }
     }
 
-    private async Task AssignDispatcherRoleAsync(string userId, CancellationToken cancellationToken)
+    private async Task AssignRoleAsync(string userId, string roleName, CancellationToken cancellationToken)
     {
         var apiClientId = keycloakOptions.Value.Audience;
         using var clientsRequest = await AuthorizedAsync(
@@ -137,10 +169,10 @@ public class KeycloakAdminClient(
         var clientUrl = $"{AdminUrl}/clients/{Uri.EscapeDataString(clientUuid)}";
         using var roleRequest = await AuthorizedAsync(
             HttpMethod.Get,
-            $"{clientUrl}/roles/{Uri.EscapeDataString(Roles.Dispatcher)}",
+            $"{clientUrl}/roles/{Uri.EscapeDataString(roleName)}",
             cancellationToken);
         using var roleResponse = await http.SendAsync(roleRequest, cancellationToken);
-        await EnsureSuccessAsync(roleResponse, "leer el rol de dispatcher", cancellationToken);
+        await EnsureSuccessAsync(roleResponse, $"leer el rol {roleName}", cancellationToken);
         var role = await roleResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
 
         using var mappingRequest = await AuthorizedAsync(
@@ -149,7 +181,7 @@ public class KeycloakAdminClient(
             cancellationToken);
         mappingRequest.Content = JsonContent.Create(new[] { role });
         using var mappingResponse = await http.SendAsync(mappingRequest, cancellationToken);
-        await EnsureSuccessAsync(mappingResponse, "asignar el rol de dispatcher", cancellationToken);
+        await EnsureSuccessAsync(mappingResponse, $"asignar el rol {roleName}", cancellationToken);
     }
 
     private async Task DeleteUserQuietlyAsync(string userId)

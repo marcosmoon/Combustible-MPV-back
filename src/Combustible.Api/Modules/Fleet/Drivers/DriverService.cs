@@ -194,7 +194,8 @@ public class DriverService(AppDbContext db, ICorporateDirectory directory, ICurr
                 r.VehiclePlate,
                 assigned is null || !numbers.Contains(assigned),
                 r.Driver.VehicleId is null,
-                !activeUsers.Contains(r.Driver.CorporateUserId));
+                !activeUsers.Contains(r.Driver.CorporateUserId),
+                r.Driver.AppUserId is not null);
         }).ToList();
     }
 

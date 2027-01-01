@@ -44,6 +44,10 @@ public sealed class FakeIdentityProviderAdmin : IIdentityProviderAdmin
 
     public List<string> Disabled { get; } = [];
 
+    public List<NewIdentityUser> CreatedDrivers { get; } = [];
+
+    public List<string> Deleted { get; } = [];
+
     public HashSet<string> TakenEmails { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public bool Unavailable { get; set; }
@@ -67,6 +71,40 @@ public sealed class FakeIdentityProviderAdmin : IIdentityProviderAdmin
         }
     }
 
+    public Task<IdentityUserCreation> CreateDriverAsync(NewIdentityUser user, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (Unavailable)
+            {
+                throw new IdentityProviderUnavailableException("Keycloak caído (prueba).");
+            }
+
+            if (!TakenEmails.Add(user.Email))
+            {
+                return Task.FromResult(IdentityUserCreation.EmailTaken());
+            }
+
+            CreatedDrivers.Add(user);
+            return Task.FromResult(IdentityUserCreation.Created($"kc-{user.Email}"));
+        }
+    }
+
+    public Task DeleteUserAsync(string externalUserId, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (Unavailable)
+            {
+                throw new IdentityProviderUnavailableException("Keycloak caído (prueba).");
+            }
+
+            Deleted.Add(externalUserId);
+            TakenEmails.Remove(externalUserId.StartsWith("kc-", StringComparison.Ordinal) ? externalUserId[3..] : externalUserId);
+            return Task.CompletedTask;
+        }
+    }
+
     public Task DisableUserAsync(string externalUserId, CancellationToken cancellationToken)
     {
         lock (gate)
@@ -87,6 +125,8 @@ public sealed class FakeIdentityProviderAdmin : IIdentityProviderAdmin
         {
             Created.Clear();
             Disabled.Clear();
+            CreatedDrivers.Clear();
+            Deleted.Clear();
             TakenEmails.Clear();
             Unavailable = false;
         }

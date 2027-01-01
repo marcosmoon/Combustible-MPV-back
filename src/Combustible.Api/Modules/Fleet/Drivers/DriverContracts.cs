@@ -19,7 +19,11 @@ public record DriverResponse(
     string? VehiclePlate,
     bool MissingCard,
     bool MissingVehicle,
-    bool InactiveInCorporate);
+    bool InactiveInCorporate,
+    bool HasAppAccess);
+
+/// <summary>Credentials of a new app account; the password is temporary and shown only once.</summary>
+public record DriverAppAccessResponse(string Email, string TemporaryPassword);
 
 public record CreateDriverRequest(string? CorporateUserId);
 

@@ -19,5 +19,6 @@ public static class FuelLoadsModule
             .AddHostedService<TicketDeadlineWorker>()
             .AddScoped<FuelLoadService>()
             .AddScoped<FuelLoadImportService>()
-            .AddScoped<FuelLoadListService>();
+            .AddScoped<FuelLoadListService>()
+            .AddScoped<DriverHome.DriverHomeService>();
 }
