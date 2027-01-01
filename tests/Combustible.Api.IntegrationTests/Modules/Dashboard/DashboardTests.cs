@@ -186,15 +186,41 @@ public class DashboardTests(ApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_AlertsOfUnauthorizedLoadsDoNotCount()
+    public async Task Get_CountsEachUnauthorizedLoadAsOneAlert_InTheIndicatorsAndTheRisk()
     {
         var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
-        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, authorized: false, checks: [SeedCheck.Alert(LoadControl.AmountCap, LoadCheckSeverity.Critical)]);
+        var driverId = await scenario.CreateDriverAsync(scenario.CompanyA, "Ana", vehicle.Id);
+        await scenario.SeedLoadAsync(
+            scenario.CompanyA,
+            vehicle.Id,
+            Today,
+            driverId: driverId,
+            authorized: false,
+            checks:
+            [
+                SeedCheck.Alert(LoadControl.AmountCap, LoadCheckSeverity.Critical),
+                SeedCheck.Alert(LoadControl.OdometerPhoto, LoadCheckSeverity.Medium),
+            ]);
 
         var dashboard = await GetAsync(scenario.CompanyA.Id, "");
 
-        Assert.Equal((1, 0, 0), (dashboard.UnauthorizedCount, dashboard.OpenAlertsCount, dashboard.LoadsCount));
-        Assert.Empty(dashboard.VehicleRisk);
+        Assert.Equal((1, 1, 1, 0, 0m), (dashboard.UnauthorizedCount, dashboard.OpenAlertsCount, dashboard.OpenCriticalAlertsCount, dashboard.LoadsCount, dashboard.TotalAmount));
+        Assert.True(dashboard.Daily[^1].HasOpenCriticalAlert);
+        var risk = Assert.Single(dashboard.VehicleRisk);
+        Assert.Equal((10, 1, 0, 0), (risk.Score, risk.CriticalCount, risk.MediumCount, risk.LoadsCount));
+    }
+
+    [Fact]
+    public async Task Get_CountsTheReviewOfAnUnauthorizedLoad()
+    {
+        var vehicle = await scenario.CreateVehicleAsync(scenario.CompanyA, "ABC-123");
+        var alertId = Guid.NewGuid();
+        await scenario.SeedLoadAsync(scenario.CompanyA, vehicle.Id, Today, authorized: false, checks: [SeedCheck.Alert(LoadControl.AmountCap, LoadCheckSeverity.Critical, id: alertId)]);
+
+        (await scenario.Send(scenario.Superadmin, HttpMethod.Put, $"/api/alerts/{alertId}/review", scenario.CompanyA.Id, new { reason = "ConfirmedDeviation", note = "Real" })).EnsureSuccessStatusCode();
+        var dashboard = await GetAsync(scenario.CompanyA.Id, "");
+
+        Assert.Equal((0, 1, 1, 0m), (dashboard.OpenAlertsCount, dashboard.ReviewedAlertsCount, dashboard.ConfirmedAlertsCount, dashboard.EstimatedLossTotal));
     }
 
     [Fact]

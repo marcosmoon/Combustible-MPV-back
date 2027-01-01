@@ -8,13 +8,11 @@ namespace Combustible.Api.Modules.Alerts;
 /// <summary>Counts of the alerts of the company; read by the dashboard and the vehicle performance screen.</summary>
 public class AlertSummaryService(AppDbContext db)
 {
-    /// <summary>Alerts of authorized loads whose load date is in <paramref name="fromDate"/>..<paramref name="toDate"/>, grouped by vehicle, day, severity and review status.</summary>
+    /// <summary>Alerts (<see cref="AlertChecks.Listed"/>) whose load date is in <paramref name="fromDate"/>..<paramref name="toDate"/>, grouped by vehicle, day, severity and review status.</summary>
     public Task<List<AlertGroup>> GroupsAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
-        (from c in db.Set<LoadCheck>().AsNoTracking()
+        (from c in AlertChecks.Listed(db).AsNoTracking()
          join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
-         where c.Result == LoadCheckResult.Alert
-            && l.Authorization == LoadAuthorization.Authorized
-            && l.LoadDate >= fromDate
+         where l.LoadDate >= fromDate
             && l.LoadDate <= toDate
          group c by new { l.VehicleId, l.LoadDate, c.Severity, c.ReviewStatus } into g
          select new AlertGroup(g.Key.VehicleId, g.Key.LoadDate, g.Key.Severity!.Value, g.Key.ReviewStatus, g.Count()))
@@ -22,11 +20,9 @@ public class AlertSummaryService(AppDbContext db)
 
     /// <summary>The same alerts as <see cref="GroupsAsync"/> grouped by the driver of the load.</summary>
     public Task<List<DriverAlertGroup>> DriverGroupsAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
-        (from c in db.Set<LoadCheck>().AsNoTracking()
+        (from c in AlertChecks.Listed(db).AsNoTracking()
          join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
-         where c.Result == LoadCheckResult.Alert
-            && l.Authorization == LoadAuthorization.Authorized
-            && l.LoadDate >= fromDate
+         where l.LoadDate >= fromDate
             && l.LoadDate <= toDate
          group c by new { l.DriverId, c.Severity, c.ReviewStatus } into g
          select new DriverAlertGroup(g.Key.DriverId, g.Key.Severity!.Value, g.Key.ReviewStatus, g.Count()))
@@ -58,11 +54,9 @@ public class AlertSummaryService(AppDbContext db)
     /// <summary>How many closed alerts were a real deviation, out of all the closed ones: the hits of the hypothesis.</summary>
     public async Task<(int Reviewed, int Confirmed)> ReviewOutcomeAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
     {
-        var counts = await (from c in db.Set<LoadCheck>().AsNoTracking()
+        var counts = await (from c in AlertChecks.Listed(db).AsNoTracking()
                             join l in db.Set<FuelLoad>() on c.FuelLoadId equals l.Id
-                            where c.Result == LoadCheckResult.Alert
-                               && c.ReviewStatus == AlertReviewStatus.Reviewed
-                               && l.Authorization == LoadAuthorization.Authorized
+                            where c.ReviewStatus == AlertReviewStatus.Reviewed
                                && l.LoadDate >= fromDate
                                && l.LoadDate <= toDate
                             group c by c.ReviewReason into g
