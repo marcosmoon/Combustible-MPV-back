@@ -2,7 +2,7 @@ namespace Combustible.Api.Modules.Dashboard.Summary;
 
 /// <summary>
 /// Indicators of the last <c>days</c> days (today included, Mexico City time). Only authorized loads count toward spend,
-/// liters, price and alerts; unauthorized loads are counted apart. <c>Daily</c> has one entry per day of the range.
+/// liters, price and estimated loss; unauthorized loads are counted apart and each one is also one alert. <c>Daily</c> has one entry per day of the range.
 /// </summary>
 public record DashboardResponse(
     DateOnly From,
