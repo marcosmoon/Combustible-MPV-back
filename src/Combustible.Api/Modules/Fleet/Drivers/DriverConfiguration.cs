@@ -25,6 +25,11 @@ public class DriverConfiguration : IEntityTypeConfiguration<Driver>
             .IsUnique()
             .HasFilter("[CardNumber] IS NOT NULL");
 
+        builder.Property(d => d.AppUserId).HasMaxLength(100);
+        builder.HasIndex(d => d.AppUserId)
+            .IsUnique()
+            .HasFilter("[AppUserId] IS NOT NULL");
+
         builder.HasOne<Client>().WithMany().HasForeignKey(d => d.CompanyId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Vehicle>().WithMany().HasForeignKey(d => d.VehicleId).OnDelete(DeleteBehavior.Restrict);
     }

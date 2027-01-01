@@ -23,5 +23,5 @@ public sealed class CompanyScopeFilter(CurrentCompany currentCompany, CompanySco
     private static bool RequiresCompany(ActionExecutingContext context) =>
         context.ActionDescriptor.EndpointMetadata
             .OfType<IAuthorizeData>()
-            .Any(authorize => authorize.Policy == Policies.CompanyScoped);
+            .Any(authorize => authorize.Policy is Policies.CompanyScoped or Policies.Driver);
 }

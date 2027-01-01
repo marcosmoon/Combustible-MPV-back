@@ -15,6 +15,7 @@ public static class FleetModule
         services.AddScoped<VehicleImportService>();
         services.AddScoped<VehicleSpecsService>();
         services.AddScoped<DriverService>();
+        services.AddScoped<DriverAppAccessService>();
         services.AddScoped<DriverLookup>();
         services.AddScoped<LocationService>();
         services.AddScoped<RouteService>();
